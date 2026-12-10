@@ -253,6 +253,7 @@ public class ActiveDirectoryAuthService {
                     staffProfile.getUsername(),
                     staffProfile.getEmail(),
                     staffProfile.getFirstName(),
+                    staffProfile.getMiddleName(),
                     staffProfile.getLastName(),
                     staffProfile.getDepartment(),
                     staffProfile.getPhone(),
@@ -804,11 +805,7 @@ public class ActiveDirectoryAuthService {
         return matches;
     }
 
-    private User syncStaffUser(String username, String email, String firstName, String lastName, String department, String phone, String rawPassword) {
-        return syncStaffUser(username, email, firstName, lastName, department, phone, rawPassword, RoleName.ROLE_DIRECTOR);
-    }
-
-    private User syncStaffUser(String username, String email, String firstName, String lastName, String department, String phone, String rawPassword, RoleName targetRole) {
+    private User syncStaffUser(String username, String email, String firstName, String middleName, String lastName, String department, String phone, String rawPassword, RoleName targetRole) {
         String safeEmail = (email != null && !email.isBlank()) ? email.toLowerCase().trim() : (username + "@" + adDomain).toLowerCase();
         String safeFirst = (firstName != null && !firstName.isBlank()) ? firstName.trim() : username;
         String safeLast = (lastName != null && !lastName.isBlank()) ? lastName.trim() : "Staff";
@@ -834,6 +831,7 @@ public class ActiveDirectoryAuthService {
                     .email(safeEmail)
                     .passwordHash(passwordEncoder.encode(rawPassword))
                     .firstName(safeFirst)
+                    .middleName(org.springframework.util.StringUtils.hasText(middleName) ? middleName.trim() : null)
                     .lastName(safeLast)
                     .department(safeDept)
                     .phoneNumber(phone)
@@ -849,6 +847,9 @@ public class ActiveDirectoryAuthService {
         } else {
             // Update staff metadata & synchronize password hash
             user.setFirstName(safeFirst);
+            if (org.springframework.util.StringUtils.hasText(middleName)) {
+                user.setMiddleName(middleName.trim());
+            }
             user.setLastName(safeLast);
             // Preserve existing admin-linked department! Only take AD department if not yet set
             if (user.getDepartment() == null || user.getDepartment().isBlank()) {
@@ -954,9 +955,26 @@ public class ActiveDirectoryAuthService {
             }
         }
 
+        // Keep the middle name: AD usually carries it inside displayName (or a multi-word givenName)
+        String middleName = null;
+        if (givenName != null && givenName.trim().contains(" ")) {
+            String[] gp = givenName.trim().split("\\s+");
+            givenName = gp[0];
+            middleName = String.join(" ", java.util.Arrays.copyOfRange(gp, 1, gp.length));
+        } else if (displayName != null && givenName != null && sn != null) {
+            String dn = displayName.trim();
+            String f = givenName.trim(), l = sn.trim();
+            if (dn.regionMatches(true, 0, f, 0, f.length()) && dn.toLowerCase().endsWith(l.toLowerCase())
+                    && dn.length() > f.length() + l.length()) {
+                String mid = dn.substring(f.length(), dn.length() - l.length()).trim();
+                if (!mid.isEmpty()) middleName = mid;
+            }
+        }
+
         return AdStaffProfile.builder()
                 .username(samAccountName)
                 .email(mail)
+                .middleName(middleName)
                 .firstName(givenName != null ? givenName : samAccountName)
                 .lastName(sn != null ? sn : "Staff")
                 .department(department)
@@ -1002,6 +1020,7 @@ public class ActiveDirectoryAuthService {
         private String email;
         private String firstName;
         private String lastName;
+        private String middleName;
         private String department;
         private String phone;
         private String title;

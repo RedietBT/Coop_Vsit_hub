@@ -130,7 +130,7 @@ public interface EmailService {
             String cancelledBy,
             String cancellationReason
     ) {
-        sendRoomBookingCancellationNotification(recipientEmail, recipientName, roomName, bookedByName, null, bookingCode, meetingTitle, startTime, endTime, cancelledBy, cancellationReason, null);
+        sendRoomBookingCancellationNotification(recipientEmail, recipientName, roomName, bookedByName, null, null, bookingCode, meetingTitle, startTime, endTime, cancelledBy, cancellationReason, null);
     }
 
     default void sendRoomBookingCancellationNotification(
@@ -146,7 +146,7 @@ public interface EmailService {
             String cancelledBy,
             String cancellationReason
     ) {
-        sendRoomBookingCancellationNotification(recipientEmail, recipientName, roomName, bookedByName, bookedByPhone, bookingCode, meetingTitle, startTime, endTime, cancelledBy, cancellationReason, null);
+        sendRoomBookingCancellationNotification(recipientEmail, recipientName, roomName, bookedByName, null, bookedByPhone, bookingCode, meetingTitle, startTime, endTime, cancelledBy, cancellationReason, null);
     }
 
     void sendRoomBookingCancellationNotification(
@@ -154,6 +154,7 @@ public interface EmailService {
             String recipientName,
             String roomName,
             String bookedByName,
+            String bookedByDept,
             String bookedByPhone,
             String bookingCode,
             String meetingTitle,

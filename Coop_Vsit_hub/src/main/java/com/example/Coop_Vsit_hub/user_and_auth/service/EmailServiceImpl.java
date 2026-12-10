@@ -331,7 +331,7 @@ public class EmailServiceImpl implements EmailService {
             java.util.List<EmailField> fields = new java.util.ArrayList<>();
             fields.add(new EmailField("Case / Booking ID", visitCode != null ? visitCode : "Direct Reservation"));
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Department Room"));
-            fields.add(new EmailField("Department", departmentName != null ? departmentName : "Department"));
+            fields.add(new EmailField("Room Department", departmentName != null ? departmentName : "Department"));
             fields.add(new EmailField("Title / Subject", visitTitle != null ? visitTitle : "Room Reservation"));
             fields.add(new EmailField("Booked By / Host", (bookedByName != null ? bookedByName : "Staff Member") + (bookedByDept != null && !bookedByDept.isBlank() ? " (" + bookedByDept + ")" : "")));
             if (bookedByPhone != null && !bookedByPhone.isBlank()) {
@@ -374,6 +374,7 @@ public class EmailServiceImpl implements EmailService {
             String recipientName,
             String roomName,
             String bookedByName,
+            String bookedByDept,
             String bookedByPhone,
             String bookingCode,
             String meetingTitle,
@@ -405,7 +406,7 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Case / Booking ID", bookingCode != null ? bookingCode : "N/A"));
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Meeting Room"));
             fields.add(new EmailField("Title / Subject", meetingTitle != null ? meetingTitle : "Room Reservation"));
-            fields.add(new EmailField("Originally Booked By", bookedByName != null ? bookedByName : "Staff Member"));
+            fields.add(new EmailField("Originally Booked By", (bookedByName != null ? bookedByName : "Staff Member") + (bookedByDept != null && !bookedByDept.isBlank() ? " (" + bookedByDept + ")" : "")));
             if (bookedByPhone != null && !bookedByPhone.isBlank()) {
                 fields.add(new EmailField("Reserver Phone", "<a href='tel:" + bookedByPhone + "' style='color: #dc2626; text-decoration: none; font-weight: 600;'>" + bookedByPhone + "</a>"));
             }
