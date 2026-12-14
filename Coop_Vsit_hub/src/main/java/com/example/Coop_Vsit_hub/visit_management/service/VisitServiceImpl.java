@@ -487,12 +487,12 @@ public class VisitServiceImpl implements VisitService {
         if (StringUtils.hasText(saved.getLocationRoom())) {
             try {
                 String dateStr = saved.getScheduledStartTime() != null 
-                        ? DateTimeFormatter.ofPattern("MMM dd, yyyy").withZone(ZoneOffset.UTC).format(saved.getScheduledStartTime())
+                        ? DateTimeFormatter.ofPattern("dd-MMM-yyyy").withZone(DEFAULT_ZONE).format(saved.getScheduledStartTime())
                         : "N/A";
                 String timeStr = (saved.getScheduledStartTime() != null && saved.getScheduledEndTime() != null)
-                        ? String.format("%s - %s UTC", 
-                            DateTimeFormatter.ofPattern("hh:mm a").withZone(ZoneOffset.UTC).format(saved.getScheduledStartTime()),
-                            DateTimeFormatter.ofPattern("hh:mm a").withZone(ZoneOffset.UTC).format(saved.getScheduledEndTime()))
+                        ? String.format("%s - %s EAT", 
+                            DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(saved.getScheduledStartTime()),
+                            DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(saved.getScheduledEndTime()))
                         : "N/A";
 
                 String adminMessage = String.format(
@@ -1039,7 +1039,7 @@ public class VisitServiceImpl implements VisitService {
         List<Visit> visits = visitRepository.findActiveRoomVisitsInWindow(roomName.trim(), start, end);
 
         DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
-        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("hh:mm a").withZone(ZoneOffset.UTC);
+        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE);
 
         return visits.stream().map(v -> {
             String date = v.getScheduledStartTime() != null ? dateFmt.format(v.getScheduledStartTime()) : "";
@@ -1072,7 +1072,7 @@ public class VisitServiceImpl implements VisitService {
                 : visitRepository.findAllRoomBookingsForAdmin(cleanRoom, fromDate != null ? fromDate : java.time.Instant.EPOCH, toDate != null ? toDate : java.time.Instant.ofEpochMilli(4102444800000L));
 
         DateTimeFormatter dateFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
-        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("hh:mm a").withZone(ZoneOffset.UTC);
+        DateTimeFormatter timeFmt = DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE);
 
         return visits.stream().map(v -> {
             String date = v.getScheduledStartTime() != null ? dateFmt.format(v.getScheduledStartTime()) : "";

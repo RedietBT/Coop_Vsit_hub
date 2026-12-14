@@ -259,10 +259,10 @@ public class RoomBookingServiceImpl implements RoomBookingService {
         // Notify System Admins via Email / In-App Notification
         if (notificationService != null || emailService != null) {
             try {
-                String dateStr = DateTimeFormatter.ofPattern("MMM dd, yyyy").withZone(ZoneOffset.UTC).format(startTime);
-                String timeStr = String.format("%s - %s UTC",
-                        DateTimeFormatter.ofPattern("hh:mm a").withZone(ZoneOffset.UTC).format(startTime),
-                        DateTimeFormatter.ofPattern("hh:mm a").withZone(ZoneOffset.UTC).format(endTime));
+                String dateStr = DateTimeFormatter.ofPattern("dd-MMM-yyyy").withZone(DEFAULT_ZONE).format(startTime);
+                String timeStr = String.format("%s - %s EAT",
+                        DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(startTime),
+                        DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(endTime));
 
                 String adminMessage = String.format(
                         "Staff member %s (%s, Dept: %s) has booked meeting room '%s' for '%s' on %s (%s). Reference: %s.",
@@ -747,10 +747,10 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                     (booking.getBookedByUsername() != null && StringUtils.hasText(currentUser.getUsername()) && booking.getBookedByUsername().equalsIgnoreCase(currentUser.getUsername()))
             );
 
-            String dateStr = DateTimeFormatter.ofPattern("MMM dd, yyyy").withZone(ZoneOffset.UTC).format(booking.getScheduledStartTime());
-            String timeStr = String.format("%s - %s UTC",
-                    DateTimeFormatter.ofPattern("hh:mm a").withZone(ZoneOffset.UTC).format(booking.getScheduledStartTime()),
-                    DateTimeFormatter.ofPattern("hh:mm a").withZone(ZoneOffset.UTC).format(booking.getScheduledEndTime()));
+            String dateStr = DateTimeFormatter.ofPattern("dd-MMM-yyyy").withZone(DEFAULT_ZONE).format(booking.getScheduledStartTime());
+            String timeStr = String.format("%s - %s EAT",
+                    DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(booking.getScheduledStartTime()),
+                    DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(booking.getScheduledEndTime()));
 
             // Resolve booker's email and user object comprehensively
             String bookerEmail = booking.getBookedByEmail();
