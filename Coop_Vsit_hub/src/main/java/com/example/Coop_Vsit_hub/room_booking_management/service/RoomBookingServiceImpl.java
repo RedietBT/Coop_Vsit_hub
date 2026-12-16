@@ -265,8 +265,15 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                         DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(endTime));
 
                 String adminMessage = String.format(
-                        "Staff member %s (%s, Dept: %s) has booked meeting room '%s' for '%s' on %s (%s). Reference: %s.",
-                        bookedByName, (bookedByEmail != null ? bookedByEmail : "No email"), department, roomName, title, dateStr, timeStr, bookingCode
+                        "Staff Member: %s\nEmail: %s\nDepartment: %s\nMeeting Room: %s\nMeeting: %s\nDate: %s\nTime: %s\nReference: %s",
+                        bookedByName,
+                        (bookedByEmail != null ? bookedByEmail : "No email"),
+                        department,
+                        roomName,
+                        title,
+                        dateStr,
+                        timeStr,
+                        bookingCode
                 );
 
                 if (notificationService != null) {

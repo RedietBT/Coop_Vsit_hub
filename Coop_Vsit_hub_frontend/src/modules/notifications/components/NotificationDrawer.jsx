@@ -111,6 +111,43 @@ export const NotificationDrawer = () => {
     return `${Math.floor(diff / 86400)}d ago`;
   };
 
+  const getRoomBookingDetails = (item) => {
+    const type = String(item.notificationType || item.type || '').toUpperCase();
+    const title = String(item.title || '').toLowerCase();
+    if (!type.includes('ROOM') && !type.includes('BOOKING') && !title.includes('room reservation')) {
+      return null;
+    }
+
+    const details = [];
+    const message = String(item.message || '');
+    const labelledLines = message.split(/\r?\n/);
+    labelledLines.forEach((line) => {
+      const match = line.match(/^([^:]+):\s*(.+)$/);
+      if (match) {
+        details.push({ label: match[1].trim(), value: match[2].trim() });
+      }
+    });
+
+    if (details.length > 0) return details;
+
+    // Support notifications created before the structured message format.
+    const legacyMatch = message.match(
+      /^Staff member (.+?) \((.+?), Dept: (.+?)\) has booked meeting room '(.+?)' for '(.+?)' on (.+?) \((.+?)\)\. Reference: (.+?)\.$/
+    );
+    if (!legacyMatch) return null;
+
+    return [
+      { label: 'Staff Member', value: legacyMatch[1].trim() },
+      { label: 'Email', value: legacyMatch[2].trim() },
+      { label: 'Department', value: legacyMatch[3].trim() },
+      { label: 'Meeting Room', value: legacyMatch[4].trim() },
+      { label: 'Meeting', value: legacyMatch[5].trim() },
+      { label: 'Date', value: legacyMatch[6].trim() },
+      { label: 'Time', value: legacyMatch[7].trim() },
+      { label: 'Reference', value: legacyMatch[8].trim() },
+    ];
+  };
+
   const handleNotificationClick = (item) => {
     const isRead = item.read ?? item.isRead ?? false;
     if (!isRead) {
@@ -250,6 +287,7 @@ export const NotificationDrawer = () => {
                     const isRead = item.read ?? item.isRead ?? false;
                     const config = getNotificationConfig(item.notificationType || item.type);
                     const IconComp = config.icon;
+                    const roomBookingDetails = getRoomBookingDetails(item);
 
                     return (
                       <div
@@ -290,9 +328,25 @@ export const NotificationDrawer = () => {
                               {item.title || 'System Notification'}
                             </h4>
 
-                            <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
-                              {item.message}
-                            </p>
+                            {roomBookingDetails ? (
+                              <div className="mt-2 overflow-hidden rounded-xl border border-slate-200/80 bg-white/80">
+                                {roomBookingDetails.map((detail) => (
+                                  <div
+                                    key={detail.label}
+                                    className="grid grid-cols-[92px_1fr] gap-2 border-b border-slate-100 px-2.5 py-1.5 text-[11px] last:border-b-0"
+                                  >
+                                    <span className="font-bold text-slate-500">{detail.label}</span>
+                                    <span className="min-w-0 break-words font-semibold text-slate-700">
+                                      {detail.value}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
+                                {item.message}
+                              </p>
+                            )}
                           </div>
                         </div>
 
