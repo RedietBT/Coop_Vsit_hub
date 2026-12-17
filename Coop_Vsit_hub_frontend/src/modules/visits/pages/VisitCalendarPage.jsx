@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CalendarDays,
   ChevronLeft,
@@ -53,6 +53,8 @@ const getRoomRefreshmentOptions = (room) =>
 
 export const VisitCalendarPage = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedRoomName = searchParams.get('room')?.trim().toLowerCase();
   const { user, hasRole } = useAuthStore();
   const isAdmin = hasRole('ROLE_ADMIN');
   const isSecretary = hasRole('ROLE_SECRETARY');
@@ -218,7 +220,7 @@ export const VisitCalendarPage = () => {
   }, [fetchAllMasterData]);
 
   // Authentic CoopBank facility rooms fallback matching Migration V18 & Custodian Assignments
-  const defaultRooms = [
+  const defaultRooms = useMemo(() => [
     {
       id: 'default-1',
       name: 'Executive Boardroom',
@@ -264,7 +266,7 @@ export const VisitCalendarPage = () => {
       contactEmail: 'dining.facility@coopbankoromia.com.et',
       imageUrl: '/rooms/cafeteria-collaboration-table.jpg',
     },
-  ];
+  ], []);
 
   const isMatchingRoom = (r1, r2) => {
     if (!r1 || !r2) return false;
@@ -689,6 +691,17 @@ export const VisitCalendarPage = () => {
     }));
     loadRoomSlots(room.name);
   };
+
+  useEffect(() => {
+    if (!requestedRoomName) return;
+
+    const requestedRoom = activeRooms.find(
+      (room) => room.name?.trim().toLowerCase() === requestedRoomName
+    );
+    if (!requestedRoom) return;
+
+    handleSelectRoom(requestedRoom);
+  }, [requestedRoomName, activeRooms]);
 
   // Calendar Helpers
   const todayKey = getLocalDateString(new Date());
