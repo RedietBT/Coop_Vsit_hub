@@ -24,6 +24,7 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.util.HtmlUtils;
 
 import java.time.Instant;
 import java.util.*;
@@ -257,17 +258,15 @@ public class NotificationServiceImpl implements NotificationService {
                     </div>
                     <div style="padding: 20px 0;">
                         <h4 style="color: #333; margin-top: 0;">%s</h4>
-                        <p style="color: #555; line-height: 1.6;">%s</p>
-                        <div style="background-color: #f8f9fa; padding: 12px; border-left: 4px solid #f7941d; margin: 20px 0; border-radius: 4px;">
-                            <strong>Reference Code:</strong> <code>%s</code>
-                        </div>
+                        %s
                         <p style="font-size: 13px; color: #777;">Log in to the CoopBank Visit Hub to view the complete details and take necessary action.</p>
                     </div>
                     <hr style="border: 0; border-top: 1px solid #eee;"/>
                     <p style="font-size: 11px; color: #999; text-align: center;">Cooperative Bank of Oromia | Automated System Alert</p>
                 </div>
                 """,
-                subject, messageText, refCode != null ? refCode : "N/A"
+                HtmlUtils.htmlEscape(subject),
+                buildMessageDetailsTable(messageText, refCode)
             );
 
             helper.setText(html, true);
@@ -276,5 +275,48 @@ public class NotificationServiceImpl implements NotificationService {
         } catch (Exception e) {
             log.warn("Failed to dispatch staff alert email to '{}': {}", recipientEmail, e.getMessage());
         }
+    }
+
+    private String buildMessageDetailsTable(String messageText, String refCode) {
+        List<String> lines = StringUtils.hasText(messageText)
+                ? Arrays.stream(messageText.split("\\R"))
+                        .map(String::trim)
+                        .filter(StringUtils::hasText)
+                        .toList()
+                : List.of();
+        boolean hasLabeledLines = lines.size() > 1
+                && lines.stream().allMatch(line -> line.indexOf(':') > 0);
+
+        List<Map.Entry<String, String>> fields = new ArrayList<>();
+        if (hasLabeledLines) {
+            for (String line : lines) {
+                int separator = line.indexOf(':');
+                fields.add(Map.entry(line.substring(0, separator).trim(), line.substring(separator + 1).trim()));
+            }
+        } else {
+            fields.add(Map.entry("Details", StringUtils.hasText(messageText) ? messageText.trim() : "No additional details provided."));
+        }
+
+        boolean hasReference = fields.stream()
+                .anyMatch(field -> "reference".equalsIgnoreCase(field.getKey()));
+        if (StringUtils.hasText(refCode) && !hasReference) {
+            fields.add(Map.entry("Reference", refCode.trim()));
+        }
+
+        StringBuilder table = new StringBuilder("""
+                <table cellpadding="0" cellspacing="0" style="width: 100%; border-collapse: collapse; border: 1px solid #e5e7eb; font-size: 13px; margin: 16px 0 20px;">
+                    <tbody>
+                """);
+        for (Map.Entry<String, String> field : fields) {
+            table.append("<tr>")
+                    .append("<td style=\"width: 32%; padding: 10px 12px; font-weight: 700; color: #1f2937; background-color: #f9fafb; border: 1px solid #e5e7eb; vertical-align: top;\">")
+                    .append(HtmlUtils.htmlEscape(field.getKey()))
+                    .append("</td>")
+                    .append("<td style=\"padding: 10px 12px; color: #374151; border: 1px solid #e5e7eb; vertical-align: top;\">")
+                    .append(HtmlUtils.htmlEscape(field.getValue()))
+                    .append("</td>")
+                    .append("</tr>");
+        }
+        return table.append("</tbody></table>").toString();
     }
 }
