@@ -64,7 +64,7 @@ export const BookingManagementPage = () => {
   } = useMasterDataStore();
 
   // Active Tab: 'rooms' | 'myReservations' | 'allBookings'
-  const [activeTab, setActiveTab] = useState('myReservations');
+  const [activeTab, setActiveTab] = useState('rooms');
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -115,6 +115,8 @@ export const BookingManagementPage = () => {
     assignedUserName: '',
     contactEmail: '',
     description: '',
+    refreshmentsAvailable: false,
+    refreshmentOptions: '',
   };
   const [formData, setFormData] = useState(initialFormState);
 
@@ -545,6 +547,8 @@ export const BookingManagementPage = () => {
       assignedUserName: room.assignedUserName || '',
       contactEmail: room.contactEmail || '',
       description: room.description || '',
+      refreshmentsAvailable: Boolean(room.refreshmentsAvailable),
+      refreshmentOptions: room.refreshmentOptions || '',
     });
     setRoomImageFile(null);
     setImagePreviewUrl(null);
@@ -568,6 +572,10 @@ export const BookingManagementPage = () => {
       toast.error('Meeting room name is required.');
       return;
     }
+    if (formData.refreshmentsAvailable && !formData.refreshmentOptions.trim()) {
+      toast.error('List at least one available refreshment, or hide the refreshments section.');
+      return;
+    }
 
     setIsSavingRoom(true);
     try {
@@ -582,6 +590,8 @@ export const BookingManagementPage = () => {
         assignedUserName: formData.assignedUserName?.trim() || null,
         contactEmail: formData.contactEmail?.trim() || null,
         description: formData.description?.trim() || null,
+        refreshmentsAvailable: Boolean(formData.refreshmentsAvailable),
+        refreshmentOptions: formData.refreshmentOptions.trim(),
       };
 
       let savedRoomId = editingRoomId;
@@ -632,8 +642,12 @@ export const BookingManagementPage = () => {
     if (!roomToDelete) return;
     setIsDeleting(true);
     try {
-      await deleteMeetingRoom(roomToDelete.id, roomToDelete.name);
-      toast.success(`Meeting Room "${roomToDelete.name}" deleted.`);
+      const result = await deleteMeetingRoom(roomToDelete.id, roomToDelete.name);
+      if (!result?.success) return;
+      if (editingRoomId === roomToDelete.id) {
+        setIsRoomModalOpen(false);
+        setEditingRoomId(null);
+      }
       setRoomToDelete(null);
       await fetchAllMasterData();
     } catch (err) {
@@ -1356,6 +1370,37 @@ export const BookingManagementPage = () => {
               </div>
             </div>
 
+            <div className="p-3.5 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-3">
+              <label className="flex items-start gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(formData.refreshmentsAvailable)}
+                  onChange={(e) => setFormData({ ...formData, refreshmentsAvailable: e.target.checked })}
+                  className="mt-0.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                <span>
+                  Show refreshments on the room booking form
+                  <span className="block mt-0.5 text-[11px] font-normal text-slate-500">
+                    Turn this off when the room cannot provide refreshments. The section will be hidden from bookers.
+                  </span>
+                </span>
+              </label>
+              {formData.refreshmentsAvailable && (
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Refreshments available (one per line)
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={formData.refreshmentOptions}
+                    onChange={(e) => setFormData({ ...formData, refreshmentOptions: e.target.value })}
+                    placeholder={'Coffee\nTea\nBottled water'}
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              )}
+            </div>
+
             {/* =================================================================== */}
             {/* PERSON IN CHARGE OF THAT ROOM (FETCHED FROM USERS)                  */}
             {/* =================================================================== */}
@@ -1520,32 +1565,45 @@ export const BookingManagementPage = () => {
               <div>
                 <p className="font-bold text-[11px]">Room Hospitality Policy</p>
                 <p className="text-[10px] text-amber-800 leading-relaxed">
-                  Coffee, tea, and refreshments are set and arranged directly by the Room Supervisor for this space rather than being defaulted on the booking page.
+                  Configure the refreshments available for this room here. The Room Supervisor confirms what to provide for each booking.
                 </p>
               </div>
             </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-end gap-3 pt-2">
-              <Button
-                variant="ghost"
-                onClick={() => setIsRoomModalOpen(false)}
-                disabled={isSavingRoom}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                variant="orange"
-                disabled={isSavingRoom}
-                icon={editingRoomId ? CheckCircle2 : Plus}
-              >
-                {isSavingRoom
-                  ? 'Saving Room...'
-                  : editingRoomId
-                  ? 'Update Meeting Room'
-                  : 'Register Meeting Room'}
-              </Button>
+            <div className="flex items-center justify-between gap-3 pt-2">
+              {isAdmin && editingRoomId ? (
+                <Button
+                  type="button"
+                  variant="danger"
+                  icon={Trash2}
+                  onClick={() => setRoomToDelete({ id: editingRoomId, name: formData.name })}
+                  disabled={isSavingRoom}
+                >
+                  Delete Room
+                </Button>
+              ) : <span />}
+              <div className="flex items-center justify-end gap-3">
+                <Button
+                  variant="ghost"
+                  onClick={() => setIsRoomModalOpen(false)}
+                  disabled={isSavingRoom}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="orange"
+                  disabled={isSavingRoom}
+                  icon={editingRoomId ? CheckCircle2 : Plus}
+                >
+                  {isSavingRoom
+                    ? 'Saving Room...'
+                    : editingRoomId
+                    ? 'Update Meeting Room'
+                    : 'Register Meeting Room'}
+                </Button>
+              </div>
             </div>
           </form>
         </Modal>

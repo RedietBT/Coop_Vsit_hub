@@ -134,10 +134,12 @@ export const useMasterDataStore = create((set, get) => ({
       await masterDataApi.deleteMeetingRoom(id);
       toast.success(`Meeting Room "${name}" deleted.`);
       get().fetchAllMasterData();
+      return { success: true };
     } catch (err) {
       toast.error(
         err.response?.data?.message || 'Failed to delete meeting room.'
       );
+      return { success: false };
     }
   },
 }));
