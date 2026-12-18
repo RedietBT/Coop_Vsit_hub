@@ -241,6 +241,29 @@ public class EmailServiceImpl implements EmailService {
             int visitorCount,
             String requestedItems
     ) {
+        sendRoomBookingAdminNotification(adminEmail, roomName, bookedByName, bookedByDept, bookedByPhone, visitCode,
+                visitTitle, guestName, organizationName, startTime, endTime, purpose, visitorCount, requestedItems, null, null);
+    }
+
+    @Override
+    public void sendRoomBookingAdminNotification(
+            String adminEmail,
+            String roomName,
+            String bookedByName,
+            String bookedByDept,
+            String bookedByPhone,
+            String visitCode,
+            String visitTitle,
+            String guestName,
+            String organizationName,
+            Instant startTime,
+            Instant endTime,
+            String purpose,
+            int visitorCount,
+            String requestedItems,
+            String bookedByRole,
+            String bookedByPersonalDepartment
+    ) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -260,10 +283,11 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Case / Booking ID", visitCode != null ? visitCode : "Direct Reservation"));
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Facility Room"));
             fields.add(new EmailField("Title / Subject", visitTitle != null ? visitTitle : "Room Reservation"));
-            fields.add(new EmailField("Booked By / Host", (bookedByName != null ? bookedByName : "Staff Member") + (bookedByDept != null && !bookedByDept.isBlank() ? " (" + bookedByDept + ")" : "")));
-            if (bookedByPhone != null && !bookedByPhone.isBlank()) {
-                fields.add(new EmailField("Reserver Phone", "<a href='tel:" + bookedByPhone + "' style='color: #00adef; text-decoration: none; font-weight: 600;'>" + bookedByPhone + "</a>"));
-            }
+            fields.add(new EmailField("Booked By / Host", bookedByName != null ? bookedByName : "Staff Member"));
+            fields.add(new EmailField("Booker's Department", hasText(bookedByPersonalDepartment) ? bookedByPersonalDepartment : "Not provided"));
+            fields.add(new EmailField("Role", hasText(bookedByRole) ? bookedByRole : "Not provided"));
+            fields.add(new EmailField("Host Department", hasText(bookedByDept) ? bookedByDept : "Not provided"));
+            fields.add(new EmailField("Reserver Phone", formatPhoneEmail(bookedByPhone)));
             String guestInfo = (guestName != null && !guestName.isBlank() ? guestName + (organizationName != null && !organizationName.isBlank() ? " (" + organizationName + ")" : "") + " — " : "") + visitorCount + " Attendee(s)";
             fields.add(new EmailField("Attendees", guestInfo));
             fields.add(new EmailField("Start Time", formattedStart));
@@ -314,6 +338,32 @@ public class EmailServiceImpl implements EmailService {
             int visitorCount,
             String requestedItems
     ) {
+        sendRoomBookingSecretaryNotification(secretaryEmail, secretaryName, departmentName, roomName, bookedByName,
+                bookedByDept, bookedByPhone, visitCode, visitTitle, guestName, organizationName, startTime, endTime,
+                purpose, visitorCount, requestedItems, null, null);
+    }
+
+    @Override
+    public void sendRoomBookingSecretaryNotification(
+            String secretaryEmail,
+            String secretaryName,
+            String departmentName,
+            String roomName,
+            String bookedByName,
+            String bookedByDept,
+            String bookedByPhone,
+            String visitCode,
+            String visitTitle,
+            String guestName,
+            String organizationName,
+            Instant startTime,
+            Instant endTime,
+            String purpose,
+            int visitorCount,
+            String requestedItems,
+            String bookedByRole,
+            String bookedByPersonalDepartment
+    ) {
         try {
             MimeMessage message = mailSender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
@@ -334,10 +384,11 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Department Room"));
             fields.add(new EmailField("Room Department", departmentName != null ? departmentName : "Department"));
             fields.add(new EmailField("Title / Subject", visitTitle != null ? visitTitle : "Room Reservation"));
-            fields.add(new EmailField("Booked By / Host", (bookedByName != null ? bookedByName : "Staff Member") + (bookedByDept != null && !bookedByDept.isBlank() ? " (" + bookedByDept + ")" : "")));
-            if (bookedByPhone != null && !bookedByPhone.isBlank()) {
-                fields.add(new EmailField("Reserver Phone", "<a href='tel:" + bookedByPhone + "' style='color: #00adef; text-decoration: none; font-weight: 600;'>" + bookedByPhone + "</a>"));
-            }
+            fields.add(new EmailField("Booked By / Host", bookedByName != null ? bookedByName : "Staff Member"));
+            fields.add(new EmailField("Booker's Department", hasText(bookedByPersonalDepartment) ? bookedByPersonalDepartment : "Not provided"));
+            fields.add(new EmailField("Role", hasText(bookedByRole) ? bookedByRole : "Not provided"));
+            fields.add(new EmailField("Host Department", hasText(bookedByDept) ? bookedByDept : "Not provided"));
+            fields.add(new EmailField("Reserver Phone", formatPhoneEmail(bookedByPhone)));
             String guestInfo = (guestName != null && !guestName.isBlank() ? guestName + (organizationName != null && !organizationName.isBlank() ? " (" + organizationName + ")" : "") + " — " : "") + visitorCount + " Attendee(s)";
             fields.add(new EmailField("Attendees", guestInfo));
             fields.add(new EmailField("Start Time", formattedStart));
@@ -457,6 +508,31 @@ public class EmailServiceImpl implements EmailService {
             String cancellationReason,
             String requestedItems
     ) {
+        sendRoomBookingContactNotification(contactEmail, roomName, bookedByName, bookedByDept, bookedByPhone,
+                bookingCode, meetingTitle, startTime, endTime, purpose, attendees, isCancellation, cancelledBy,
+                cancellationReason, requestedItems, null, null);
+    }
+
+    @Override
+    public void sendRoomBookingContactNotification(
+            String contactEmail,
+            String roomName,
+            String bookedByName,
+            String bookedByDept,
+            String bookedByPhone,
+            String bookingCode,
+            String meetingTitle,
+            Instant startTime,
+            Instant endTime,
+            String purpose,
+            int attendees,
+            boolean isCancellation,
+            String cancelledBy,
+            String cancellationReason,
+            String requestedItems,
+            String bookedByRole,
+            String bookedByPersonalDepartment
+    ) {
         if (contactEmail == null || contactEmail.isBlank()) {
             return;
         }
@@ -481,10 +557,11 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Case / Booking ID", bookingCode != null ? bookingCode : "N/A"));
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Meeting Room"));
             fields.add(new EmailField("Title / Subject", meetingTitle != null ? meetingTitle : "Executive Meeting"));
-            fields.add(new EmailField("Booked By / Host", (bookedByName != null ? bookedByName : "Staff Member") + (bookedByDept != null && !bookedByDept.isBlank() ? " (" + bookedByDept + ")" : "")));
-            if (bookedByPhone != null && !bookedByPhone.isBlank()) {
-                fields.add(new EmailField("Reserver Phone", "<a href='tel:" + bookedByPhone + "' style='color: #00adef; text-decoration: none; font-weight: 600;'>" + bookedByPhone + "</a>"));
-            }
+            fields.add(new EmailField("Booked By / Host", bookedByName != null ? bookedByName : "Staff Member"));
+            fields.add(new EmailField("Booker's Department", hasText(bookedByPersonalDepartment) ? bookedByPersonalDepartment : "Not provided"));
+            fields.add(new EmailField("Role", hasText(bookedByRole) ? bookedByRole : "Not provided"));
+            fields.add(new EmailField("Host Department", hasText(bookedByDept) ? bookedByDept : "Not provided"));
+            fields.add(new EmailField("Reserver Phone", formatPhoneEmail(bookedByPhone)));
 
             if (isCancellation) {
                 fields.add(new EmailField("Scheduled Start", formattedStart));
@@ -693,6 +770,16 @@ public class EmailServiceImpl implements EmailService {
 
     private static String esc(String v) {
         return v == null ? "" : org.springframework.web.util.HtmlUtils.htmlEscape(v.trim());
+    }
+
+    private static boolean hasText(String value) {
+        return value != null && !value.isBlank();
+    }
+
+    private static String formatPhoneEmail(String phone) {
+        return hasText(phone)
+                ? "<a href='tel:" + esc(phone) + "' style='color: #00adef; text-decoration: none; font-weight: 600;'>" + esc(phone) + "</a>"
+                : "Not provided";
     }
 
     private static String icsEscape(String v) {

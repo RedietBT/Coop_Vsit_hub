@@ -60,6 +60,28 @@ public interface EmailService {
             String requestedItems
     );
 
+    default void sendRoomBookingAdminNotification(
+            String adminEmail,
+            String roomName,
+            String bookedByName,
+            String bookedByDept,
+            String bookedByPhone,
+            String visitCode,
+            String visitTitle,
+            String guestName,
+            String organizationName,
+            Instant startTime,
+            Instant endTime,
+            String purpose,
+            int visitorCount,
+            String requestedItems,
+            String bookedByRole,
+            String bookedByPersonalDepartment
+    ) {
+        sendRoomBookingAdminNotification(adminEmail, roomName, bookedByName, bookedByDept, bookedByPhone, visitCode,
+                visitTitle, guestName, organizationName, startTime, endTime, purpose, visitorCount, requestedItems);
+    }
+
     default void sendRoomBookingSecretaryNotification(
             String secretaryEmail,
             String secretaryName,
@@ -117,6 +139,31 @@ public interface EmailService {
             int visitorCount,
             String requestedItems
     );
+
+    default void sendRoomBookingSecretaryNotification(
+            String secretaryEmail,
+            String secretaryName,
+            String departmentName,
+            String roomName,
+            String bookedByName,
+            String bookedByDept,
+            String bookedByPhone,
+            String visitCode,
+            String visitTitle,
+            String guestName,
+            String organizationName,
+            Instant startTime,
+            Instant endTime,
+            String purpose,
+            int visitorCount,
+            String requestedItems,
+            String bookedByRole,
+            String bookedByPersonalDepartment
+    ) {
+        sendRoomBookingSecretaryNotification(secretaryEmail, secretaryName, departmentName, roomName, bookedByName,
+                bookedByDept, bookedByPhone, visitCode, visitTitle, guestName, organizationName, startTime, endTime,
+                purpose, visitorCount, requestedItems);
+    }
 
     default void sendRoomBookingCancellationNotification(
             String recipientEmail,
@@ -236,6 +283,30 @@ public interface EmailService {
             String cancellationReason,
             String requestedItems
     );
+
+    default void sendRoomBookingContactNotification(
+            String contactEmail,
+            String roomName,
+            String bookedByName,
+            String bookedByDept,
+            String bookedByPhone,
+            String bookingCode,
+            String meetingTitle,
+            Instant startTime,
+            Instant endTime,
+            String purpose,
+            int attendees,
+            boolean isCancellation,
+            String cancelledBy,
+            String cancellationReason,
+            String requestedItems,
+            String bookedByRole,
+            String bookedByPersonalDepartment
+    ) {
+        sendRoomBookingContactNotification(contactEmail, roomName, bookedByName, bookedByDept, bookedByPhone,
+                bookingCode, meetingTitle, startTime, endTime, purpose, attendees, isCancellation, cancelledBy,
+                cancellationReason, requestedItems);
+    }
 
     default void sendRoomBookingBookerConfirmation(
             String recipientEmail,

@@ -149,6 +149,10 @@ public class RoomBookingServiceImpl implements RoomBookingService {
         String bookedByPhone = currentUser != null && StringUtils.hasText(currentUser.getPhoneNumber())
                 ? currentUser.getPhoneNumber()
                 : (StringUtils.hasText(request.getBookedByPhone()) ? request.getBookedByPhone().trim() : null);
+        String bookedByPersonalDepartment = currentUser != null && StringUtils.hasText(currentUser.getDepartment())
+                ? currentUser.getDepartment().trim()
+                : "Not provided";
+        String bookedByRole = getRoleSummary(currentUser);
 
         com.example.coop_vsit_hub.visit_management.enums.VisitType engagementType = com.example.coop_vsit_hub.visit_management.enums.VisitType.INTERNAL;
         if (StringUtils.hasText(request.getEngagementType())) {
@@ -267,9 +271,12 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                         DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(endTime));
 
                 String adminMessage = String.format(
-                        "Staff Member: %s\nEmail: %s\nDepartment: %s\nMeeting Room: %s\nMeeting: %s\nDate: %s\nTime: %s\nReference: %s",
+                        "Staff Member: %s\nEmail: %s\nDepartment: %s\nRole: %s\nPhone: %s\nHost Department: %s\nMeeting Room: %s\nMeeting: %s\nDate: %s\nTime: %s\nReference: %s",
                         bookedByName,
                         (bookedByEmail != null ? bookedByEmail : "No email"),
+                        bookedByPersonalDepartment,
+                        bookedByRole,
+                        StringUtils.hasText(bookedByPhone) ? bookedByPhone : "Not provided",
                         department,
                         roomName,
                         title,
@@ -366,7 +373,9 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                                     saved.getScheduledEndTime(),
                                     saved.getMeetingAgenda(),
                                     saved.getExpectedAttendees(),
-                                    saved.getRequestedItems()
+                                    saved.getRequestedItems(),
+                                    bookedByRole,
+                                    bookedByPersonalDepartment
                             );
                             alreadyEmailed.add(aEmail.toLowerCase());
                         } catch (Exception e) {
@@ -429,7 +438,9 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                                         saved.getScheduledEndTime(),
                                         saved.getMeetingAgenda(),
                                         saved.getExpectedAttendees() != null ? saved.getExpectedAttendees() : 1,
-                                        saved.getRequestedItems()
+                                        saved.getRequestedItems(),
+                                        bookedByRole,
+                                        bookedByPersonalDepartment
                                 );
                             } catch (Exception e) {
                                 log.warn("Failed to send department room booking email to {} for {}: {}",
@@ -495,7 +506,9 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                                         false,
                                         null,
                                         null,
-                                        saved.getRequestedItems()
+                                        saved.getRequestedItems(),
+                                        bookedByRole,
+                                        bookedByPersonalDepartment
                                 );
                             } catch (Exception e) {
                                 log.warn("Failed to send room contact booking email to {} for {}: {}",
@@ -597,6 +610,19 @@ public class RoomBookingServiceImpl implements RoomBookingService {
     private boolean isAdmin(User user) {
         return user != null && user.getRoles() != null && user.getRoles().stream()
                 .anyMatch(r -> r.getName() == RoleName.ROLE_ADMIN || r.getName().name().contains("ADMIN"));
+    }
+
+    private String getRoleSummary(User user) {
+        if (user == null || user.getRoles() == null) {
+            return "Not provided";
+        }
+        String roleSummary = user.getRoles().stream()
+                .filter(Objects::nonNull)
+                .map(role -> role.getName() == null ? "" : role.getName().name().replace("ROLE_", "").replace("_", " "))
+                .filter(StringUtils::hasText)
+                .sorted()
+                .collect(Collectors.joining(", "));
+        return StringUtils.hasText(roleSummary) ? roleSummary : "Not provided";
     }
 
     private boolean isRelationshipManager(User user) {
