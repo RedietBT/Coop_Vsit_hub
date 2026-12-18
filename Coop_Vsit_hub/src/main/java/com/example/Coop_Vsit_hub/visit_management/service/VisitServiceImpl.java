@@ -540,6 +540,16 @@ public class VisitServiceImpl implements VisitService {
                     log.info("Sending room booking email notification for room '{}' to {} admin(s): {}",
                             saved.getLocationRoom(), adminEmails.size(), adminEmails);
 
+                    String requesterRole = requester.getRoles() == null ? "" : requester.getRoles().stream()
+                            .filter(Objects::nonNull)
+                            .map(role -> role.getName() == null ? "" : role.getName().name().replace("ROLE_", "").replace("_", " "))
+                            .filter(StringUtils::hasText)
+                            .sorted()
+                            .collect(java.util.stream.Collectors.joining(", "));
+                    if (!StringUtils.hasText(requesterRole)) {
+                        requesterRole = "Not provided";
+                    }
+
                     for (String aEmail : adminEmails) {
                         emailService.sendRoomBookingAdminNotification(
                                 aEmail,
@@ -554,7 +564,10 @@ public class VisitServiceImpl implements VisitService {
                                 saved.getScheduledStartTime(),
                                 saved.getScheduledEndTime(),
                                 saved.getVisitObjective(),
-                                saved.getVisitorCount()
+                                saved.getVisitorCount(),
+                                null,
+                                requesterRole,
+                                StringUtils.hasText(requester.getDepartment()) ? requester.getDepartment() : "Not provided"
                         );
                     }
                 }
