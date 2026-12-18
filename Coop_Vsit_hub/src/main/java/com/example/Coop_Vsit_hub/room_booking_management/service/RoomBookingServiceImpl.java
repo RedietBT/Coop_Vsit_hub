@@ -259,7 +259,9 @@ public class RoomBookingServiceImpl implements RoomBookingService {
         // Notify System Admins via Email / In-App Notification
         if (notificationService != null || emailService != null) {
             try {
-                String dateStr = DateTimeFormatter.ofPattern("dd-MMM-yyyy").withZone(DEFAULT_ZONE).format(startTime);
+                String dateStr = DateTimeFormatter.ofPattern("EEEE dd-MMM-yyyy", Locale.ENGLISH)
+                        .withZone(DEFAULT_ZONE)
+                        .format(startTime);
                 String timeStr = String.format("%s - %s EAT",
                         DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(startTime),
                         DateTimeFormatter.ofPattern("hh:mm a").withZone(DEFAULT_ZONE).format(endTime));

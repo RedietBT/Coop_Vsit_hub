@@ -13,6 +13,7 @@ import com.example.coop_vsit_hub.notification_management.service.EmailTemplateSe
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -32,7 +33,7 @@ public class EmailServiceImpl implements EmailService {
     @Value("${coopbank.app.website-url:https://coopbankoromia.com.et}")
     private String websiteUrl;
 
-    private static final DateTimeFormatter EMAIL_DATE_FORMATTER = DateTimeFormatter.ofPattern("EEEE, MMM dd, yyyy 'at' hh:mm a")
+    private static final DateTimeFormatter EMAIL_DATE_FORMATTER = DateTimeFormatter.ofPattern("EEEE dd-MMM-yyyy 'at' hh:mm a", Locale.ENGLISH)
             .withZone(ZoneId.of("Africa/Addis_Ababa"));
 
     private String formatEmailDate(Instant instant) {
