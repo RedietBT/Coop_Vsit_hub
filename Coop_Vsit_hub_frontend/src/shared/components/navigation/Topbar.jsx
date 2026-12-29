@@ -56,9 +56,9 @@ export const Topbar = ({ isSidebarCollapsed, onToggleSidebar }) => {
 
   return (
     <>
-      <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 px-6 flex items-center justify-between transition-all select-none">
+      <header className="sticky top-0 z-20 h-16 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-6 flex items-center justify-between gap-2 transition-all select-none">
         {/* Left: Menu Toggle + Global Quick Search */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
           {onToggleSidebar && (
             <button
               type="button"
@@ -71,7 +71,7 @@ export const Topbar = ({ isSidebarCollapsed, onToggleSidebar }) => {
             </button>
           )}
 
-          <form onSubmit={handleSearchSubmit} className="relative w-64 sm:w-72 lg:w-96">
+          <form onSubmit={handleSearchSubmit} className="relative flex-1 min-w-0 max-w-72 lg:max-w-96">
             <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
               <Search className="w-4 h-4" />
             </div>
@@ -86,7 +86,7 @@ export const Topbar = ({ isSidebarCollapsed, onToggleSidebar }) => {
         </div>
 
         {/* Right: Actions (Sound Toggle, Notification Bell, User Menu) */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           {/* Audio Notification Chime Toggle */}
           <button
             onClick={handleToggleSound}

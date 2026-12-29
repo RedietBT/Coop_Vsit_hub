@@ -148,7 +148,7 @@ export const ReportsAnalyticsPage = () => {
   return (
     <div className="space-y-6 text-left animate-fadeIn">
       {/* Top Header Card */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xs">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-6 rounded-3xl border border-slate-200/90 shadow-xs">
         <div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-[#00adef] border border-blue-200 text-xs font-bold uppercase tracking-wider mb-2">
             <Sparkles className="w-3.5 h-3.5" />
@@ -217,7 +217,7 @@ export const ReportsAnalyticsPage = () => {
           <span>Report Filters & Date Range</span>
         </div>
 
-        <form onSubmit={handleApplyFilter} className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
+        <form onSubmit={handleApplyFilter} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 items-end">
           <div>
             <label className="text-[11px] font-bold text-slate-600 block mb-1">
               Start Date

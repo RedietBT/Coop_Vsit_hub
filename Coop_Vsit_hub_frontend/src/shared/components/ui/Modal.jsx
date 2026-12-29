@@ -37,7 +37,7 @@ export const Modal = ({
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -54,10 +54,10 @@ export const Modal = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 15 }}
             transition={{ duration: 0.25, ease: 'easeOut' }}
-            className={`relative w-full ${maxWidth} bg-white rounded-3xl shadow-2xl border border-slate-200 z-10 overflow-hidden my-8`}
+            className={`relative w-full ${maxWidth} bg-white rounded-3xl shadow-2xl border border-slate-200 z-10 overflow-hidden my-2 sm:my-8`}
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 bg-white">
+            <div className="flex items-center justify-between gap-3 px-4 py-4 sm:px-6 sm:py-5 border-b border-slate-100 bg-white">
               <div>
                 <h3 className="font-heading font-black text-lg text-[#000000]">
                   {title}
@@ -76,7 +76,7 @@ export const Modal = ({
             </div>
 
             {/* Content Body */}
-            <div className="p-6 max-h-[75vh] overflow-y-auto bg-white text-slate-900">{children}</div>
+            <div className="p-4 sm:p-6 max-h-[75dvh] overflow-y-auto bg-white text-slate-900">{children}</div>
           </motion.div>
         </div>
       )}

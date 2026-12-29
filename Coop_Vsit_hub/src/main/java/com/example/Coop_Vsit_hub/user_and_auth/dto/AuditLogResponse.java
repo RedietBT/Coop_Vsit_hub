@@ -20,6 +20,8 @@ public class AuditLogResponse {
     private UUID id;
     private String username;
     private String userFullName;
+    private String userEmail;
+    private String userPhone;
     private AuditEventType eventType;
     private AuditStatus status;
     private String ipAddress;
@@ -32,6 +34,8 @@ public class AuditLogResponse {
                 .id(log.getId())
                 .username(log.getUsername())
                 .userFullName(log.getUserFullName())
+                .userEmail(log.getUserEmail())
+                .userPhone(log.getUserPhone())
                 .eventType(log.getEventType())
                 .status(log.getStatus())
                 .ipAddress(log.getIpAddress())

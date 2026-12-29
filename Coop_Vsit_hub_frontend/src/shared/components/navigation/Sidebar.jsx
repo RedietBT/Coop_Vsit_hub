@@ -134,7 +134,7 @@ export const Sidebar = ({
 
   return (
     <aside
-      className={`relative h-screen bg-white border-r border-slate-200/90 transition-all duration-300 flex flex-col justify-between z-30 shrink-0 select-none ${
+      className={`relative h-dvh overflow-y-auto bg-white border-r border-slate-200/90 transition-all duration-300 flex flex-col justify-between z-30 shrink-0 select-none ${
         isCollapsed ? 'w-20' : 'w-64'
       }`}
     >

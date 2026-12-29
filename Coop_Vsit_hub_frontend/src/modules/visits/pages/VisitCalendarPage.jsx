@@ -183,6 +183,8 @@ export const VisitCalendarPage = () => {
   });
 
   // Booking Form State
+  const [createError, setCreateError] = useState('');
+  const [updateError, setUpdateError] = useState('');
   const [formData, setFormData] = useState({
     title: '',
     date: getLocalDateString(new Date()),
@@ -300,12 +302,13 @@ export const VisitCalendarPage = () => {
         hasAssignedSupervisor: false,
       };
     }
-    const name = room.assignedUserName || (room.department ? `${room.department} Custodian` : 'Designated Room Supervisor');
+    const name = room.custodians?.map((c) => c.fullName).join(', ') || room.assignedUserName || (room.department ? `${room.department} Custodian` : 'Designated Room Supervisor');
     const email = room.contactEmail || '';
     const isSupervisor =
       isAdmin ||
       isSecretary ||
       (room.assignedUserId && user?.id && String(room.assignedUserId) === String(user.id)) ||
+      room.custodianUserIds?.some((id) => String(id) === String(user?.id)) ||
       (email && user?.email && email.trim().toLowerCase() === user.email.trim().toLowerCase()) ||
       (room.assignedUserName && user?.fullName && room.assignedUserName.trim().toLowerCase() === user.fullName.trim().toLowerCase()) ||
       (room.assignedUserName && user?.username && room.assignedUserName.trim().toLowerCase() === user.username.trim().toLowerCase());
@@ -339,6 +342,7 @@ export const VisitCalendarPage = () => {
     // 3. The Person who is in charge of that space (Room Supervisor)
     if (selectedRoom) {
       if (selectedRoom.assignedUserId && user?.id && selectedRoom.assignedUserId === user.id) return true;
+      if (user?.id && selectedRoom.custodianUserIds?.includes(user.id)) return true;
       if (selectedRoom.contactEmail && user?.email && selectedRoom.contactEmail.trim().toLowerCase() === user.email.trim().toLowerCase()) return true;
       if (selectedRoom.assignedUserName && user?.fullName && selectedRoom.assignedUserName.trim().toLowerCase() === user.fullName.trim().toLowerCase()) return true;
       if (selectedRoom.assignedUserName && user?.username && selectedRoom.assignedUserName.trim().toLowerCase() === user.username.trim().toLowerCase()) return true;
@@ -514,6 +518,7 @@ export const VisitCalendarPage = () => {
       }
     } catch (err) {
       const errMsg = err.response?.data?.message || 'Failed to update reservation.';
+      setUpdateError(errMsg);
       toast.error(errMsg);
     } finally {
       setIsUpdating(false);
@@ -804,6 +809,78 @@ export const VisitCalendarPage = () => {
     }) || null;
   }, [formData.date, formData.startTime, formData.endTime, roomSlots]);
 
+  // Every reason a booking cannot be submitted, shown next to the button and the fields
+  const getBookingProblems = (data, guestList, conflict) => {
+    const problems = [];
+    const add = (field, message) => problems.push({ field, message });
+    const start = timeToMinutes(data.startTime);
+    const end = timeToMinutes(data.endTime);
+    const startLabel = formatTimeTo12Hr(data.startTime);
+
+    if (!data.date) {
+      add('date', 'Choose a reservation date.');
+    } else if (isPastDateKey(data.date)) {
+      add('date', 'The selected date is in the past. Choose today or a later date.');
+    }
+    if (Number.isNaN(start)) {
+      add('startTime', 'Choose a start time.');
+    } else if (isPastTimeToday(data.date, data.startTime)) {
+      add('startTime', `The start time ${startLabel} has already passed today. Choose a later time or another date.`);
+    }
+    if (Number.isNaN(end)) {
+      add('endTime', 'Choose an end time.');
+    } else if (end <= start) {
+      add('endTime', `The end time must be after the start time (${startLabel}). Check AM/PM.`);
+    }
+    if (conflict) {
+      add('conflict', `This time overlaps with "${conflict.meetingTitle || 'Another Meeting'}" (${conflict.timeFormatted || 'Reserved'}). Choose an open time.`);
+    }
+    if (!data.title.trim()) {
+      add('title', 'Enter a meeting title.');
+    }
+    const attendees = Number(data.visitorCount ?? data.expectedAttendees);
+    const capacity = selectedRoom?.capacity || 50;
+    if (attendees > capacity) {
+      add('attendees', `This room holds at most ${capacity} people.`);
+    }
+    const hasBadGuest = guestList.some((g) => {
+      const name = g.name.trim();
+      const email = g.email.trim();
+      return (name || email) && (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email));
+    });
+    if (hasBadGuest) {
+      add('guests', 'Each guest needs both a name and a valid email address.');
+    }
+    return problems;
+  };
+
+  const renderProblems = (problems, serverError) => {
+    const messages = [...problems.map((p) => p.message), ...(serverError ? [serverError] : [])];
+    if (!messages.length) return null;
+    return (
+      <div role="alert" className="flex items-start gap-2.5 p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800">
+        <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+        <div>
+          <p className="font-bold">{problems.length ? 'You cannot book yet:' : 'Booking failed:'}</p>
+          <ul className="list-disc pl-4 mt-1 space-y-0.5">
+            {messages.map((m) => <li key={m}>{m}</li>)}
+          </ul>
+        </div>
+      </div>
+    );
+  };
+
+  const fieldError = (problems, field) => {
+    const problem = problems.find((p) => p.field === field);
+    return problem ? <p className="text-[11px] font-semibold text-rose-600 mt-1">{problem.message}</p> : null;
+  };
+
+  const createProblems = getBookingProblems(formData, guests, createSlotConflict);
+
+  // A server error no longer applies once the user changes the form
+  useEffect(() => setCreateError(''), [formData, guests]);
+  useEffect(() => setUpdateError(''), [editFormData, editAddedGuests, editingBooking]);
+
   // Form Submit: Instant direct booking without approvals!
   const handleSubmitBooking = async (e) => {
     e.preventDefault();
@@ -929,7 +1006,9 @@ export const VisitCalendarPage = () => {
       setGuests([]);
       setNotifyGuests(true);
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Failed to book meeting room.');
+      const message = err.response?.data?.message || 'Failed to book meeting room.';
+      setCreateError(message);
+      toast.error(message);
     } finally {
       setIsSubmitting(false);
     }
@@ -1092,8 +1171,8 @@ export const VisitCalendarPage = () => {
         /* ========================================================================= */
         <div className="space-y-6">
           {/* Top Bar with Back Button & Room Info */}
-          <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
+          <div className="bg-white p-4 sm:p-5 rounded-3xl border border-slate-200/90 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3 sm:gap-4 min-w-0">
               <button
                 onClick={() => setSelectedRoom(null)}
                 className="w-10 h-10 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-600 transition-colors cursor-pointer shrink-0"
@@ -1102,8 +1181,8 @@ export const VisitCalendarPage = () => {
                 <ArrowLeft className="w-5 h-5" />
               </button>
 
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h1 className="font-heading font-black text-xl sm:text-2xl text-slate-900 tracking-tight">
                     {selectedRoom.name}
                   </h1>
@@ -1230,7 +1309,7 @@ export const VisitCalendarPage = () => {
                 </div>
 
                 {/* Calendar Days Matrix */}
-                <div className="grid grid-cols-7 gap-1.5">
+                <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
                   {/* Empty slots for first week padding */}
                   {Array.from({ length: firstDayIndex }).map((_, idx) => (
                     <div key={`empty-${idx}`} className="h-14 rounded-2xl bg-slate-50/50" />
@@ -1255,7 +1334,7 @@ export const VisitCalendarPage = () => {
                         }}
                         onMouseEnter={() => setHoveredDate(dayNumber)}
                         onMouseLeave={() => setHoveredDate(null)}
-                        className={`h-14 p-1.5 rounded-2xl border transition-colors duration-150 flex flex-col justify-between select-none relative cursor-pointer ${
+                        className={`h-12 sm:h-14 p-1 sm:p-1.5 min-w-0 rounded-xl sm:rounded-2xl border transition-colors duration-150 flex flex-col justify-between select-none relative cursor-pointer ${
                           isPastDateKey(dateKey)
                             ? 'bg-slate-100/70 border-slate-200 text-slate-500'
                             : 'border-slate-100 hover:border-blue-300 hover:bg-slate-50'
@@ -1285,12 +1364,12 @@ export const VisitCalendarPage = () => {
                                 isPastDateKey(dateKey) ? 'text-slate-600' : 'text-red-600'
                               }`}
                             >
-                              {slots.length} {isPastDateKey(dateKey) ? 'Held' : 'Booked'}
+                              {slots.length}<span className="hidden sm:inline"> {isPastDateKey(dateKey) ? 'Held' : 'Booked'}</span>
                             </span>
                           </div>
                         ) : (
                           <span
-                            className={`text-[9px] font-medium pointer-events-none ${
+                            className={`hidden sm:block text-[9px] font-medium pointer-events-none ${
                               isPastDateKey(dateKey) ? 'text-slate-400' : 'text-emerald-600'
                             }`}
                           >
@@ -1750,17 +1829,18 @@ export const VisitCalendarPage = () => {
                       }}
                       className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none cursor-pointer"
                     />
+                    {fieldError(createProblems, 'date')}
                   </div>
 
                   {/* 12-Hour AM/PM Time Pickers */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2 gap-3">
                     {/* START TIME */}
                     {(() => {
                       const t = parseTimeTo12Hr(formData.startTime);
                       const hours = ['01','02','03','04','05','06','07','08','09','10','11','12'];
                       const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
                       return (
-                        <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2">
+                        <div className={`p-3 rounded-2xl border space-y-2 ${createProblems.some((p) => p.field === 'startTime') ? 'border-rose-400 bg-rose-50/60' : 'border-slate-200 bg-slate-50/60'}`}>
                           <div className="flex items-center justify-between">
                             <label className="text-xs font-bold text-slate-700">
                               Start Time
@@ -1837,6 +1917,7 @@ export const VisitCalendarPage = () => {
                               </button>
                             </div>
                           </div>
+                          {fieldError(createProblems, 'startTime')}
                         </div>
                       );
                     })()}
@@ -1847,7 +1928,7 @@ export const VisitCalendarPage = () => {
                       const hours = ['01','02','03','04','05','06','07','08','09','10','11','12'];
                       const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
                       return (
-                        <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2">
+                        <div className={`p-3 rounded-2xl border space-y-2 ${createProblems.some((p) => p.field === 'endTime') ? 'border-rose-400 bg-rose-50/60' : 'border-slate-200 bg-slate-50/60'}`}>
                           <div className="flex items-center justify-between">
                             <label className="text-xs font-bold text-slate-700">
                               End Time
@@ -1924,6 +2005,7 @@ export const VisitCalendarPage = () => {
                               </button>
                             </div>
                           </div>
+                          {fieldError(createProblems, 'endTime')}
                         </div>
                       );
                     })()}
@@ -2168,12 +2250,13 @@ export const VisitCalendarPage = () => {
                 </div>
 
                 {/* Submit Action */}
-                <div className="pt-2">
+                <div className="pt-2 space-y-3">
+                  {renderProblems(createProblems, createError)}
                   <Button
                     type="submit"
                     variant="orange"
                     size="lg"
-                    disabled={isSubmitting || isBookingDatePast || isPastTimeToday(formData.date, formData.startTime) || !!createSlotConflict}
+                    disabled={isSubmitting || createProblems.length > 0}
                     className="w-full justify-center py-3 text-sm font-bold shadow-md hover:shadow-lg"
                   >
                     {isSubmitting ? 'Booking Room...' : `Confirm & Book ${selectedRoom.name}`}
@@ -2223,6 +2306,8 @@ export const VisitCalendarPage = () => {
                 return startMs < sEnd && endMs > sStart;
               });
             }
+
+            const editProblems = getBookingProblems(editFormData, editAddedGuests, slotConflict);
 
             return (
               <form onSubmit={handleUpdateBookingSubmit} className="space-y-4 text-left">
@@ -2363,10 +2448,15 @@ export const VisitCalendarPage = () => {
                     min={todayKey}
                     onChange={(e) => {
                       const val = e.target.value;
-                      if (!isPastDateKey(val)) setEditFormData({ ...editFormData, date: val });
+                      if (isPastDateKey(val)) {
+                        toast.error('Past dates cannot be booked. Choose today or a later date.');
+                        return;
+                      }
+                      setEditFormData({ ...editFormData, date: val });
                     }}
                     className="w-full px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-white focus:outline-none focus:border-[#00adef] text-slate-800"
                   />
+                  {fieldError(editProblems, 'date')}
                 </div>
 
                 {/* 12-Hour Time Pickers */}
@@ -2377,14 +2467,14 @@ export const VisitCalendarPage = () => {
                     const hours = ['01','02','03','04','05','06','07','08','09','10','11','12'];
                     const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
                     return (
-                      <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2">
+                      <div className={`p-3.5 rounded-2xl border space-y-2 ${editProblems.some((p) => p.field === 'startTime') ? 'border-rose-400 bg-rose-50/60' : 'border-slate-200 bg-slate-50/60'}`}>
                         <div className="flex items-center justify-between">
                           <label className="text-xs font-bold text-slate-700">Start Time</label>
                           <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 text-[#00adef] border border-sky-200 text-xs font-bold font-mono">
                             {t.hour}:{t.minute} {t.period}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <select
                             value={t.hour}
                             onChange={(e) => {
@@ -2437,6 +2527,7 @@ export const VisitCalendarPage = () => {
                             </button>
                           </div>
                         </div>
+                        {fieldError(editProblems, 'startTime')}
                       </div>
                     );
                   })()}
@@ -2447,14 +2538,14 @@ export const VisitCalendarPage = () => {
                     const hours = ['01','02','03','04','05','06','07','08','09','10','11','12'];
                     const minutes = Array.from({ length: 60 }, (_, index) => String(index).padStart(2, '0'));
                     return (
-                      <div className="p-3.5 rounded-2xl border border-slate-200 bg-slate-50/60 space-y-2">
+                      <div className={`p-3.5 rounded-2xl border space-y-2 ${editProblems.some((p) => p.field === 'endTime') ? 'border-rose-400 bg-rose-50/60' : 'border-slate-200 bg-slate-50/60'}`}>
                         <div className="flex items-center justify-between">
                           <label className="text-xs font-bold text-slate-700">End Time</label>
                           <span className="px-2.5 py-0.5 rounded-lg bg-sky-50 text-[#00adef] border border-sky-200 text-xs font-bold font-mono">
                             {t.hour}:{t.minute} {t.period}
                           </span>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <select
                             value={t.hour}
                             onChange={(e) => {
@@ -2507,6 +2598,7 @@ export const VisitCalendarPage = () => {
                             </button>
                           </div>
                         </div>
+                        {fieldError(editProblems, 'endTime')}
                       </div>
                     );
                   })()}
@@ -2680,6 +2772,8 @@ export const VisitCalendarPage = () => {
                   )}
                 </div>
 
+                {renderProblems(editProblems, updateError)}
+
                 <div className="flex items-center justify-end gap-3 pt-3">
                   <Button
                     variant="ghost"
@@ -2691,7 +2785,7 @@ export const VisitCalendarPage = () => {
                   </Button>
                   <Button
                     type="submit"
-                    disabled={isUpdating || !!slotConflict || isPastDateKey(editFormData.date) || isPastTimeToday(editFormData.date, editFormData.startTime)}
+                    disabled={isUpdating || editProblems.length > 0}
                     className="bg-[#00adef] hover:bg-[#0095ce] text-white"
                   >
                     {isUpdating ? 'Saving Changes...' : 'Save & Reschedule'}

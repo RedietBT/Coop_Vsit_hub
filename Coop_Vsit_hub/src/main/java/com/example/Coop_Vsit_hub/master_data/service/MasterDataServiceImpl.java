@@ -18,7 +18,18 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.coop_vsit_hub.notification_management.enums.NotificationType;
+import com.example.coop_vsit_hub.user_and_auth.enums.AuditEventType;
+import com.example.coop_vsit_hub.user_and_auth.enums.AuditStatus;
+
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -32,6 +43,8 @@ public class MasterDataServiceImpl implements MasterDataService {
     private final UserRepository userRepository;
     private final RoomBookingRepository roomBookingRepository;
     private final VisitRepository visitRepository;
+    private final com.example.coop_vsit_hub.user_and_auth.service.AuditLoggerService auditLoggerService;
+    private final com.example.coop_vsit_hub.notification_management.service.NotificationService notificationService;
 
     @org.springframework.beans.factory.annotation.Value("${coopbank.rooms.upload-dir:uploads/rooms/}")
     private String roomsUploadDir;
@@ -162,7 +175,7 @@ public class MasterDataServiceImpl implements MasterDataService {
         List<MeetingRoom> list = activeOnly
                 ? meetingRoomRepository.findByIsActiveTrueOrderByNameAsc()
                 : meetingRoomRepository.findAllByOrderByNameAsc();
-        return list.stream().map(MeetingRoomDto::from).collect(Collectors.toList());
+        return list.stream().map(this::toDto).collect(Collectors.toList());
     }
 
     @Override
@@ -179,7 +192,7 @@ public class MasterDataServiceImpl implements MasterDataService {
             List<MeetingRoom> list = activeOnly
                     ? meetingRoomRepository.findByDepartmentIgnoreCaseAndIsActiveTrueOrderByNameAsc(department.trim())
                     : meetingRoomRepository.findByDepartmentIgnoreCaseOrderByNameAsc(department.trim());
-            return list.stream().map(MeetingRoomDto::from).collect(Collectors.toList());
+            return list.stream().map(this::toDto).collect(Collectors.toList());
         }
         return getAllMeetingRooms(activeOnly);
     }
@@ -189,7 +202,7 @@ public class MasterDataServiceImpl implements MasterDataService {
     public MeetingRoomDto getMeetingRoomById(UUID id) {
         MeetingRoom room = meetingRoomRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Meeting room not found with ID: " + id));
-        return MeetingRoomDto.from(room);
+        return toDto(room);
     }
 
     @Override
@@ -258,8 +271,16 @@ public class MasterDataServiceImpl implements MasterDataService {
                 .isActive(true)
                 .build();
 
+        if (request.getCustodianUserIds() != null) {
+            applyCustodians(room, request.getCustodianUserIds(), contactEmail);
+        } else if (assignedUserId != null) {
+            room.getCustodianUserIds().add(assignedUserId);
+        }
+
         MeetingRoom saved = meetingRoomRepository.save(room);
-        return MeetingRoomDto.from(saved);
+        recordRoomChange(AuditEventType.MEETING_ROOM_CREATED, "created", saved, saved.allCustodianIds(),
+                List.of("Custodians: " + names(saved.allCustodianIds())), currentUser);
+        return toDto(saved);
     }
 
     @Override
@@ -293,6 +314,9 @@ public class MasterDataServiceImpl implements MasterDataService {
             throw new IllegalArgumentException("Another meeting room with name '" + request.getName() + "' already exists.");
         }
 
+        Map<String, String> before = describe(room);
+        Set<UUID> previousCustodians = room.allCustodianIds();
+
         room.setName(request.getName().trim());
         room.setFloorLocation(request.getFloorLocation());
         if (request.getDepartment() != null) {
@@ -307,7 +331,10 @@ public class MasterDataServiceImpl implements MasterDataService {
         room.setDescription(request.getDescription());
         room.setMapUrl(cleanMapUrl(request.getMapUrl()));
 
-        // Handle assigned custodian & contact email
+        // Handle assigned custodians & contact email
+        if (request.getCustodianUserIds() != null) {
+            applyCustodians(room, request.getCustodianUserIds(), request.getContactEmail());
+        } else {
         if (request.getAssignedUserId() != null) {
             room.setAssignedUserId(request.getAssignedUserId());
             var userOpt = userRepository.findById(request.getAssignedUserId());
@@ -345,6 +372,13 @@ public class MasterDataServiceImpl implements MasterDataService {
                 }
             }
         }
+        // A client that only knows about one custodian replaces the previous primary one
+        UUID primary = room.getAssignedUserId();
+        previousCustodians.stream().findFirst()
+                .filter(old -> !old.equals(primary))
+                .ifPresent(room.getCustodianUserIds()::remove);
+        if (primary != null) room.getCustodianUserIds().add(primary);
+        }
 
         if (request.getRefreshmentOptions() != null) {
             room.setRefreshmentOptions(request.getRefreshmentOptions());
@@ -358,7 +392,18 @@ public class MasterDataServiceImpl implements MasterDataService {
         }
 
         MeetingRoom updated = meetingRoomRepository.save(room);
-        return MeetingRoomDto.from(updated);
+        Map<String, String> after = describe(updated);
+        List<String> changes = after.keySet().stream()
+                .filter(label -> !Objects.equals(before.get(label), after.get(label)))
+                .map(label -> label + ": " + before.get(label) + " → " + after.get(label))
+                .toList();
+        if (!changes.isEmpty()) {
+            // Tell removed people as well as current ones
+            Set<UUID> affected = new LinkedHashSet<>(previousCustodians);
+            affected.addAll(updated.allCustodianIds());
+            recordRoomChange(AuditEventType.MEETING_ROOM_UPDATED, "updated", updated, affected, changes, currentUser);
+        }
+        return toDto(updated);
     }
 
     @Override
@@ -448,7 +493,9 @@ public class MasterDataServiceImpl implements MasterDataService {
 
             MeetingRoom saved = meetingRoomRepository.save(room);
             log.info("Room image saved successfully: {} -> {}", fileUrl, targetPath);
-            return MeetingRoomDto.from(saved);
+            recordRoomChange(AuditEventType.MEETING_ROOM_UPDATED, "updated", saved, saved.allCustodianIds(),
+                    List.of("Photo: replaced"), currentUser);
+            return toDto(saved);
         } catch (Exception e) {
             log.error("Failed to upload room image: {}", e.getMessage(), e);
             throw new IllegalStateException("Failed to store room image: " + e.getMessage());
@@ -479,7 +526,10 @@ public class MasterDataServiceImpl implements MasterDataService {
                 }
             }
         }
+        Set<UUID> custodians = room.allCustodianIds();
         meetingRoomRepository.delete(room);
+        recordRoomChange(AuditEventType.MEETING_ROOM_DELETED, "deleted", room, custodians,
+                List.of("Status: room removed"), currentUser);
     }
 
     @Override
@@ -509,6 +559,101 @@ public class MasterDataServiceImpl implements MasterDataService {
                 .toList();
 
         return users.stream().map(UserDetailResponse::from).toList();
+    }
+
+    private MeetingRoomDto toDto(MeetingRoom room) {
+        MeetingRoomDto dto = MeetingRoomDto.from(room);
+        dto.setCustodianUserIds(List.copyOf(room.allCustodianIds()));
+        dto.setCustodians(findUsers(room.allCustodianIds()).stream()
+                .map(u -> new MeetingRoomDto.Custodian(u.getId(), u.getFullName(), u.getEmail()))
+                .toList());
+        return dto;
+    }
+
+    /** Users for the given IDs, keeping the order of the IDs. */
+    private List<User> findUsers(Collection<UUID> ids) {
+        return ids.stream().map(userRepository::findById).flatMap(Optional::stream).toList();
+    }
+
+    private String names(Collection<UUID> ids) {
+        String joined = findUsers(ids).stream().map(this::nameAndContact).sorted().collect(Collectors.joining(", "));
+        return joined.isEmpty() ? "none" : joined;
+    }
+
+    private String nameAndContact(User user) {
+        String phone = user.getPhoneNumber();
+        return user.getFullName() + " <" + user.getEmail()
+                + (phone == null || phone.isBlank() ? "" : ", " + phone.trim()) + ">";
+    }
+
+    private void applyCustodians(MeetingRoom room, List<UUID> requestedIds, String requestedContactEmail) {
+        Set<UUID> ids = requestedIds.stream().filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        List<User> users = findUsers(ids);
+        if (users.size() != ids.size()) {
+            throw new IllegalArgumentException("One of the selected custodians no longer exists. Please refresh and try again.");
+        }
+        List<String> removedEmails = findUsers(room.allCustodianIds()).stream()
+                .filter(u -> !ids.contains(u.getId()))
+                .map(u -> u.getEmail().toLowerCase())
+                .toList();
+
+        // Rooms set up with a typed name and no linked account keep that name
+        String typedName = room.allCustodianIds().isEmpty() ? room.getAssignedUserName() : null;
+        User primary = users.stream().filter(u -> u.getId().equals(room.getAssignedUserId())).findFirst()
+                .orElse(users.isEmpty() ? null : users.get(0));
+        room.getCustodianUserIds().clear();
+        room.getCustodianUserIds().addAll(ids);
+        room.setAssignedUserId(primary != null ? primary.getId() : null);
+        room.setAssignedUserName(primary != null ? primary.getFullName() : typedName);
+
+        // A shared mailbox is kept; a removed person's address is not
+        String contact = requestedContactEmail == null ? "" : requestedContactEmail.trim();
+        if (contact.isEmpty() || removedEmails.contains(contact.toLowerCase())) {
+            contact = primary != null ? primary.getEmail() : null;
+        }
+        room.setContactEmail(contact);
+    }
+
+    /** The editable fields of a room, labelled for the change log. */
+    private Map<String, String> describe(MeetingRoom room) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("Name", show(room.getName()));
+        fields.put("Floor / location", show(room.getFloorLocation()));
+        fields.put("Department", show(room.getDepartment()));
+        fields.put("Capacity", show(room.getCapacity()));
+        fields.put("Description", show(room.getDescription()));
+        fields.put("Map link", show(room.getMapUrl()));
+        fields.put("Photo", show(room.getImageUrl()));
+        fields.put("Custodians", names(room.allCustodianIds()));
+        fields.put("Contact email", show(room.getContactEmail()));
+        fields.put("Refreshments", show(room.getRefreshmentOptions()));
+        fields.put("Refreshments available", Boolean.TRUE.equals(room.getRefreshmentsAvailable()) ? "yes" : "no");
+        fields.put("Active", Boolean.TRUE.equals(room.getIsActive()) ? "yes" : "no");
+        return fields;
+    }
+
+    private static String show(Object value) {
+        return value == null || value.toString().isBlank() ? "none" : value.toString().replaceAll("\\s+", " ").trim();
+    }
+
+    /** Writes who changed what to the audit log and tells the other people responsible for the room. */
+    private void recordRoomChange(AuditEventType type, String action, MeetingRoom room, Set<UUID> notifyIds,
+                                  List<String> changes, User actor) {
+        String actorName = actor != null ? nameAndContact(actor) : "System";
+        auditLoggerService.logEvent(actor, actor != null ? actor.getUsername() : "system", type, AuditStatus.SUCCESS,
+                "SYSTEM", "ROOM_MODULE",
+                "Meeting room '" + room.getName() + "' " + action + " by " + actorName + ". " + String.join("; ", changes));
+
+        String title = "Meeting room " + action + ": " + room.getName();
+        if (title.length() > 150) title = title.substring(0, 150);
+        String message = "Room: " + room.getName() + "\nChanged by: " + actorName + "\n" + String.join("\n", changes);
+        for (User user : findUsers(notifyIds)) {
+            if (user.isEnabled() && (actor == null || !user.getId().equals(actor.getId()))) {
+                notificationService.notifyUser(user, title, message, NotificationType.SYSTEM_ALERT,
+                        room.getId(), null, true);
+            }
+        }
     }
 
     /** Accepts only http(s) links so a map link can never carry a script. */

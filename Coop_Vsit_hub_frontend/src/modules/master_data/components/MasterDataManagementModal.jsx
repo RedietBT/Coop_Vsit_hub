@@ -20,6 +20,7 @@ import useMasterDataStore from '../store/masterDataStore';
 import masterDataApi from '../api/masterDataApi';
 import { toast } from 'sonner';
 import { resolveImageUrl } from '@/core/utils/imageUtils';
+import CustodianPicker from '@/shared/components/CustodianPicker';
 
 export const MasterDataManagementModal = () => {
   const { user, hasRole } = useAuthStore();
@@ -57,6 +58,7 @@ export const MasterDataManagementModal = () => {
     assignedUserId: null,
     assignedUserName: '',
     contactEmail: '',
+    custodianList: [],
     refreshmentsAvailable: false,
     refreshmentOptions: '',
   });
@@ -103,7 +105,7 @@ export const MasterDataManagementModal = () => {
     setEditingId(null);
     setNewRoomImageFile(null);
     setDeptForm({ name: '', code: '', description: '' });
-    setRoomForm({ name: '', floorLocation: '', mapUrl: '', department: isSecretary ? userDept : '', capacity: 18, imageUrl: '', assignedUserId: null, assignedUserName: '', contactEmail: '', refreshmentsAvailable: false, refreshmentOptions: '' });
+    setRoomForm({ name: '', floorLocation: '', mapUrl: '', department: isSecretary ? userDept : '', capacity: 18, imageUrl: '', assignedUserId: null, assignedUserName: '', contactEmail: '', custodianList: [], refreshmentsAvailable: false, refreshmentOptions: '' });
     closeMasterModal();
   };
 
@@ -137,8 +139,10 @@ export const MasterDataManagementModal = () => {
       return;
     }
 
+    const { custodianList, ...roomFields } = roomForm;
     const payload = {
-      ...roomForm,
+      ...roomFields,
+      custodianUserIds: custodianList.map((c) => c.id),
       department: isSecretary ? userDept : roomForm.department,
       floorLocation: roomForm.floorLocation && roomForm.floorLocation.trim() ? roomForm.floorLocation.trim() : null,
       mapUrl: roomForm.mapUrl && roomForm.mapUrl.trim() ? roomForm.mapUrl.trim() : null,
@@ -178,7 +182,7 @@ export const MasterDataManagementModal = () => {
       }
     }
     setNewRoomImageFile(null);
-    setRoomForm({ name: '', floorLocation: '', mapUrl: '', department: isSecretary ? userDept : '', capacity: 18, imageUrl: '', assignedUserId: null, assignedUserName: '', contactEmail: '', refreshmentsAvailable: false, refreshmentOptions: '' });
+    setRoomForm({ name: '', floorLocation: '', mapUrl: '', department: isSecretary ? userDept : '', capacity: 18, imageUrl: '', assignedUserId: null, assignedUserName: '', contactEmail: '', custodianList: [], refreshmentsAvailable: false, refreshmentOptions: '' });
   };
 
   const handleRoomImageUpload = async (e, roomId) => {
@@ -391,7 +395,7 @@ export const MasterDataManagementModal = () => {
                     type="button"
                     onClick={() => {
                       setEditingId(null);
-                      setRoomForm({ name: '', floorLocation: '', mapUrl: '', department: isSecretary ? userDept : '', capacity: 18, imageUrl: '', assignedUserId: null, assignedUserName: '', contactEmail: '', refreshmentsAvailable: false, refreshmentOptions: '' });
+                      setRoomForm({ name: '', floorLocation: '', mapUrl: '', department: isSecretary ? userDept : '', capacity: 18, imageUrl: '', assignedUserId: null, assignedUserName: '', contactEmail: '', custodianList: [], refreshmentsAvailable: false, refreshmentOptions: '' });
                     }}
                     className="text-xs text-slate-400 hover:text-slate-700 underline cursor-pointer"
                   >
@@ -515,45 +519,14 @@ export const MasterDataManagementModal = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-white rounded-xl border border-emerald-100">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Designated Person
+                    Responsible People
                   </label>
-                  <select
-                    value={roomForm.assignedUserId || ''}
-                    disabled={isLoadingCustodians}
-                    onChange={(e) => {
-                      const selId = e.target.value;
-                      if (!selId) {
-                        setRoomForm({ ...roomForm, assignedUserId: null, assignedUserName: '', contactEmail: '' });
-                        return;
-                      }
-                      const u = custodians.find((c) => String(c.id) === String(selId));
-                      if (u) {
-                        setRoomForm({
-                          ...roomForm,
-                          assignedUserId: u.id,
-                          assignedUserName: u.fullName || u.username,
-                          contactEmail: u.email || '',
-                        });
-                      }
-                    }}
-                    className="w-full h-[42px] px-3 rounded-xl border border-slate-200 bg-white text-xs font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#00adef]"
-                  >
-                    <option value="">
-                      {isLoadingCustodians ? 'Loading staff...' : '-- Select designated person --'}
-                    </option>
-                    {roomForm.assignedUserId &&
-                      !custodians.some((c) => String(c.id) === String(roomForm.assignedUserId)) && (
-                        <option value={roomForm.assignedUserId}>{roomForm.assignedUserName}</option>
-                      )}
-                    {custodians.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {(u.fullName || u.username)}{u.department ? ` • ${u.department}` : ''}{u.email ? ` — ${u.email}` : ''}
-                      </option>
-                    ))}
-                  </select>
-                  {roomForm.contactEmail && (
-                    <p className="mt-1 text-[11px] text-slate-500 font-mono truncate">{roomForm.contactEmail}</p>
-                  )}
+                  <CustodianPicker
+                    users={custodians}
+                    selected={roomForm.custodianList}
+                    isLoading={isLoadingCustodians}
+                    onChange={(custodianList) => setRoomForm((prev) => ({ ...prev, custodianList }))}
+                  />
                 </div>
                 <div className="flex items-center text-[11px] text-slate-500 pt-3 sm:pt-0">
                   <div className="bg-sky-50 border border-sky-200 rounded-lg p-2.5 flex items-start gap-2">
@@ -691,6 +664,7 @@ export const MasterDataManagementModal = () => {
                                 assignedUserId: r.assignedUserId || null,
                                 assignedUserName: r.assignedUserName || '',
                                 contactEmail: r.contactEmail || '',
+                                custodianList: r.custodians || [],
                                 refreshmentsAvailable: Boolean(r.refreshmentsAvailable),
                                 refreshmentOptions: r.refreshmentOptions || '',
                               });

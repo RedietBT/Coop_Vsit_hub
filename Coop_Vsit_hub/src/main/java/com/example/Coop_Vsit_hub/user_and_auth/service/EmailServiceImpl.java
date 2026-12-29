@@ -22,6 +22,9 @@ public class EmailServiceImpl implements EmailService {
 
     private final JavaMailSender mailSender;
     private final com.example.coop_vsit_hub.notification_management.service.EmailTemplateService emailTemplateService;
+    private final com.example.coop_vsit_hub.user_and_auth.repository.UserRepository userRepository;
+    private final com.example.coop_vsit_hub.room_booking_management.repository.RoomBookingRepository roomBookingRepository;
+    private final com.example.coop_vsit_hub.visit_management.repository.VisitRepository visitRepository;
     private final ThreadLocal<String> lastGuestEmailError = new ThreadLocal<>();
 
     @Value("${spring.mail.from:no-reply@coopbank.com.et}")
@@ -224,6 +227,55 @@ public class EmailServiceImpl implements EmailService {
         return sb.toString();
     }
 
+    /**
+     * Adds the booker's full details (name, department, role, phone, email) to a booking email.
+     * The reference may be a room booking code or a visit code. The details captured on the booking
+     * take priority; anything missing is filled from the booker's user account.
+     */
+    private void addBookerFields(java.util.List<EmailField> fields, String reference,
+                                 String name, String phone, String role, String department) {
+        String email = null;
+        try {
+            com.example.coop_vsit_hub.user_and_auth.model.User user = null;
+            var booking = reference == null ? null : roomBookingRepository.findByBookingCode(reference).orElse(null);
+            if (booking != null) {
+                if (!hasText(name)) name = booking.getBookedByName();
+                if (!hasText(phone)) phone = booking.getBookedByPhone();
+                email = booking.getBookedByEmail();
+                if (booking.getBookedByUserId() != null) {
+                    user = userRepository.findById(booking.getBookedByUserId()).orElse(null);
+                }
+                if (user == null && hasText(email)) {
+                    user = userRepository.findByEmailIgnoreCase(email.trim()).orElse(null);
+                }
+            } else if (reference != null) {
+                user = visitRepository.findByVisitCode(reference).map(v -> v.getRequester()).orElse(null);
+            }
+            if (user != null) {
+                if (!hasText(name)) name = user.getFullName();
+                if (!hasText(phone)) phone = user.getPhoneNumber();
+                if (!hasText(email)) email = user.getEmail();
+                if (!hasText(department) || "Not provided".equals(department)) department = user.getDepartment();
+                if (!hasText(role) || "Not provided".equals(role)) {
+                    role = user.getRoles().stream()
+                            .map(r -> r.getName().name().replace("ROLE_", "").replace("_", " "))
+                            .sorted()
+                            .collect(java.util.stream.Collectors.joining(", "));
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Could not load booker details for {}: {}", reference, e.getMessage());
+        }
+
+        fields.add(new EmailField("Booked By", hasText(name) ? esc(name) : "Staff Member"));
+        fields.add(new EmailField("Booker's Department", hasText(department) ? esc(department) : "Not provided"));
+        fields.add(new EmailField("Booker's Role", hasText(role) ? esc(role) : "Not provided"));
+        fields.add(new EmailField("Booker's Phone", formatPhoneEmail(phone)));
+        fields.add(new EmailField("Booker's Email", hasText(email)
+                ? "<a href='mailto:" + esc(email) + "' style='color: #00adef; text-decoration: none; font-weight: 600;'>" + esc(email) + "</a>"
+                : "Not provided"));
+    }
+
     @Override
     public void sendRoomBookingAdminNotification(
             String adminEmail,
@@ -283,11 +335,8 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Case / Booking ID", visitCode != null ? visitCode : "Direct Reservation"));
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Facility Room"));
             fields.add(new EmailField("Title / Subject", visitTitle != null ? visitTitle : "Room Reservation"));
-            fields.add(new EmailField("Booked By / Host", esc(bookedByName != null ? bookedByName : "Staff Member")));
-            fields.add(new EmailField("Booker's Department", esc(hasText(bookedByPersonalDepartment) ? bookedByPersonalDepartment : "Not provided")));
-            fields.add(new EmailField("Role", esc(hasText(bookedByRole) ? bookedByRole : "Not provided")));
-            fields.add(new EmailField("Host Department", esc(hasText(bookedByDept) ? bookedByDept : "Not provided")));
-            fields.add(new EmailField("Reserver Phone", formatPhoneEmail(bookedByPhone)));
+            addBookerFields(fields, visitCode, bookedByName, bookedByPhone, bookedByRole, bookedByPersonalDepartment);
+            fields.add(new EmailField("Host Department", hasText(bookedByDept) ? esc(bookedByDept) : "Not provided"));
             String guestInfo = (guestName != null && !guestName.isBlank() ? guestName + (organizationName != null && !organizationName.isBlank() ? " (" + organizationName + ")" : "") + " — " : "") + visitorCount + " Attendee(s)";
             fields.add(new EmailField("Attendees", guestInfo));
             fields.add(new EmailField("Start Time", formattedStart));
@@ -384,11 +433,8 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Department Room"));
             fields.add(new EmailField("Room Department", departmentName != null ? departmentName : "Department"));
             fields.add(new EmailField("Title / Subject", visitTitle != null ? visitTitle : "Room Reservation"));
-            fields.add(new EmailField("Booked By / Host", esc(bookedByName != null ? bookedByName : "Staff Member")));
-            fields.add(new EmailField("Booker's Department", esc(hasText(bookedByPersonalDepartment) ? bookedByPersonalDepartment : "Not provided")));
-            fields.add(new EmailField("Role", esc(hasText(bookedByRole) ? bookedByRole : "Not provided")));
-            fields.add(new EmailField("Host Department", esc(hasText(bookedByDept) ? bookedByDept : "Not provided")));
-            fields.add(new EmailField("Reserver Phone", formatPhoneEmail(bookedByPhone)));
+            addBookerFields(fields, visitCode, bookedByName, bookedByPhone, bookedByRole, bookedByPersonalDepartment);
+            fields.add(new EmailField("Host Department", hasText(bookedByDept) ? esc(bookedByDept) : "Not provided"));
             String guestInfo = (guestName != null && !guestName.isBlank() ? guestName + (organizationName != null && !organizationName.isBlank() ? " (" + organizationName + ")" : "") + " — " : "") + visitorCount + " Attendee(s)";
             fields.add(new EmailField("Attendees", guestInfo));
             fields.add(new EmailField("Start Time", formattedStart));
@@ -458,10 +504,8 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Case / Booking ID", bookingCode != null ? bookingCode : "N/A"));
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Meeting Room"));
             fields.add(new EmailField("Title / Subject", meetingTitle != null ? meetingTitle : "Room Reservation"));
-            fields.add(new EmailField("Originally Booked By", (bookedByName != null ? bookedByName : "Staff Member") + (bookedByDept != null && !bookedByDept.isBlank() ? " (" + bookedByDept + ")" : "")));
-            if (bookedByPhone != null && !bookedByPhone.isBlank()) {
-                fields.add(new EmailField("Reserver Phone", "<a href='tel:" + bookedByPhone + "' style='color: #dc2626; text-decoration: none; font-weight: 600;'>" + bookedByPhone + "</a>"));
-            }
+            addBookerFields(fields, bookingCode, bookedByName, bookedByPhone, null, null);
+            fields.add(new EmailField("Host Department", hasText(bookedByDept) ? esc(bookedByDept) : "Not provided"));
             fields.add(new EmailField("Scheduled Start", formattedStart));
             fields.add(new EmailField("Scheduled End", formattedEnd));
             if (requestedItems != null && !requestedItems.isBlank()) {
@@ -557,11 +601,8 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Case / Booking ID", bookingCode != null ? bookingCode : "N/A"));
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Meeting Room"));
             fields.add(new EmailField("Title / Subject", meetingTitle != null ? meetingTitle : "Executive Meeting"));
-            fields.add(new EmailField("Booked By / Host", esc(bookedByName != null ? bookedByName : "Staff Member")));
-            fields.add(new EmailField("Booker's Department", esc(hasText(bookedByPersonalDepartment) ? bookedByPersonalDepartment : "Not provided")));
-            fields.add(new EmailField("Role", esc(hasText(bookedByRole) ? bookedByRole : "Not provided")));
-            fields.add(new EmailField("Host Department", esc(hasText(bookedByDept) ? bookedByDept : "Not provided")));
-            fields.add(new EmailField("Reserver Phone", formatPhoneEmail(bookedByPhone)));
+            addBookerFields(fields, bookingCode, bookedByName, bookedByPhone, bookedByRole, bookedByPersonalDepartment);
+            fields.add(new EmailField("Host Department", hasText(bookedByDept) ? esc(bookedByDept) : "Not provided"));
 
             if (isCancellation) {
                 fields.add(new EmailField("Scheduled Start", formattedStart));
@@ -650,10 +691,8 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Case / Booking ID", bookingCode != null ? bookingCode : "N/A"));
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Meeting Room"));
             fields.add(new EmailField("Title / Subject", meetingTitle != null ? meetingTitle : "Meeting"));
-            fields.add(new EmailField("Department", hostDept != null ? hostDept : "Staff Hub"));
-            if (bookedByPhone != null && !bookedByPhone.isBlank()) {
-                fields.add(new EmailField("Contact Phone", "<a href='tel:" + bookedByPhone + "' style='color: #00adef; text-decoration: none; font-weight: 600;'>" + bookedByPhone + "</a>"));
-            }
+            addBookerFields(fields, bookingCode, recipientName, bookedByPhone, null, null);
+            fields.add(new EmailField("Host Department", hasText(hostDept) ? esc(hostDept) : "Not provided"));
             fields.add(new EmailField("Attendees", attendees + " person(s)"));
             fields.add(new EmailField("Start Time", formattedStart));
             fields.add(new EmailField("End Time", formattedEnd));
@@ -728,10 +767,8 @@ public class EmailServiceImpl implements EmailService {
             fields.add(new EmailField("Case / Booking ID", bookingCode != null ? bookingCode : "N/A"));
             fields.add(new EmailField("Meeting Room", roomName != null ? roomName : "Meeting Room"));
             fields.add(new EmailField("Title / Subject", meetingTitle != null ? meetingTitle : "Meeting"));
-            fields.add(new EmailField("Booked By / Host", (bookedByName != null ? bookedByName : "Staff Member") + (bookedByDept != null && !bookedByDept.isBlank() ? " (" + bookedByDept + ")" : "")));
-            if (bookedByPhone != null && !bookedByPhone.isBlank()) {
-                fields.add(new EmailField("Reserver Phone", "<a href='tel:" + bookedByPhone + "' style='color: #00adef; text-decoration: none; font-weight: 600;'>" + bookedByPhone + "</a>"));
-            }
+            addBookerFields(fields, bookingCode, bookedByName, bookedByPhone, null, null);
+            fields.add(new EmailField("Host Department", hasText(bookedByDept) ? esc(bookedByDept) : "Not provided"));
             fields.add(new EmailField("Attendees", attendees + " person(s)"));
             fields.add(new EmailField("Previous Schedule", "<span style='text-decoration: line-through; color: #991b1b;'>" + formattedOldStart + " &nbsp;to&nbsp; " + formattedOldEnd + "</span>"));
             fields.add(new EmailField("New Schedule", "<strong style='color: #047857;'>" + formattedNewStart + " &nbsp;to&nbsp; " + formattedNewEnd + "</strong>"));

@@ -27,6 +27,8 @@ public class AuditLoggerService {
                     .user(user)
                     .username(user != null ? user.getUsername() : username)
                     .userFullName(user != null ? user.getFullName() : null)
+                    .userEmail(user != null ? user.getEmail() : null)
+                    .userPhone(user != null ? user.getPhoneNumber() : null)
                     .eventType(eventType)
                     .status(status)
                     .ipAddress(ipAddress)

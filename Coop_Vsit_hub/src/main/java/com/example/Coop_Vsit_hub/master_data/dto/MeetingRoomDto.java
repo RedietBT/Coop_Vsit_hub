@@ -7,6 +7,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 @Data
@@ -24,11 +25,15 @@ public class MeetingRoomDto {
     private UUID assignedUserId;
     private String assignedUserName;
     private String contactEmail;
+    private List<UUID> custodianUserIds;
+    private List<Custodian> custodians;
     private String mapUrl;
     private String refreshmentOptions;
     private Boolean refreshmentsAvailable;
     private Boolean isActive;
     private Instant createdAt;
+
+    public record Custodian(UUID id, String fullName, String email) {}
 
     public static MeetingRoomDto from(MeetingRoom entity) {
         if (entity == null) return null;

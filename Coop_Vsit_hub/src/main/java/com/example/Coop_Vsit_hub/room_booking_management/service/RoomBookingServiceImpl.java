@@ -476,13 +476,7 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                         if (StringUtils.hasText(roomOpt.get().getContactEmail())) {
                             roomCustodianEmails.add(roomOpt.get().getContactEmail().trim());
                         }
-                        if (roomOpt.get().getAssignedUserId() != null) {
-                            userRepository.findById(roomOpt.get().getAssignedUserId())
-                                    .map(User::getEmail)
-                                    .filter(StringUtils::hasText)
-                                    .map(String::trim)
-                                    .ifPresent(roomCustodianEmails::add);
-                        }
+                        addCustodianEmails(roomOpt.get(), roomCustodianEmails);
                     }
 
                     for (String contactEmail : roomCustodianEmails) {
@@ -878,13 +872,7 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                 if (StringUtils.hasText(roomOpt.get().getContactEmail())) {
                     cancelCustodianEmails.add(roomOpt.get().getContactEmail().trim());
                 }
-                if (roomOpt.get().getAssignedUserId() != null) {
-                    userRepository.findById(roomOpt.get().getAssignedUserId())
-                            .map(User::getEmail)
-                            .filter(StringUtils::hasText)
-                            .map(String::trim)
-                            .ifPresent(cancelCustodianEmails::add);
-                }
+                addCustodianEmails(roomOpt.get(), cancelCustodianEmails);
             }
 
             for (String contactEmail : cancelCustodianEmails) {
@@ -1130,13 +1118,7 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                 if (StringUtils.hasText(room.getContactEmail())) {
                     roomCustodianEmails.add(room.getContactEmail().trim());
                 }
-                if (room.getAssignedUserId() != null) {
-                    userRepository.findById(room.getAssignedUserId())
-                            .map(User::getEmail)
-                            .filter(StringUtils::hasText)
-                            .map(String::trim)
-                            .ifPresent(roomCustodianEmails::add);
-                }
+                addCustodianEmails(room, roomCustodianEmails);
             }
 
             String updatedByName = currentUser != null && StringUtils.hasText(currentUser.getFullName())
@@ -1278,7 +1260,7 @@ public class RoomBookingServiceImpl implements RoomBookingService {
         var roomOpt = meetingRoomRepository.findByNameIgnoreCase(booking.getRoomName());
         if (roomOpt.isPresent()) {
             MeetingRoom room = roomOpt.get();
-            boolean isRoomContact = (room.getAssignedUserId() != null && currentUser.getId() != null && room.getAssignedUserId().equals(currentUser.getId()))
+            boolean isRoomContact = (currentUser.getId() != null && room.allCustodianIds().contains(currentUser.getId()))
                     || (StringUtils.hasText(room.getContactEmail()) && StringUtils.hasText(currentUser.getEmail()) && room.getContactEmail().trim().equalsIgnoreCase(currentUser.getEmail().trim()))
                     || (StringUtils.hasText(room.getAssignedUserName()) && StringUtils.hasText(currentUser.getUsername()) && room.getAssignedUserName().trim().equalsIgnoreCase(currentUser.getUsername().trim()))
                     || (StringUtils.hasText(room.getAssignedUserName()) && StringUtils.hasText(currentUser.getFullName()) && room.getAssignedUserName().trim().equalsIgnoreCase(currentUser.getFullName().trim()));
@@ -1561,6 +1543,19 @@ public class RoomBookingServiceImpl implements RoomBookingService {
                 .createdAt(b.getCreatedAt())
                 .updatedAt(b.getUpdatedAt())
                 .build();
+    }
+
+    /** Adds the email of everyone responsible for the room, skipping addresses already listed. */
+    private void addCustodianEmails(MeetingRoom room, java.util.Set<String> emails) {
+        for (UUID userId : room.allCustodianIds()) {
+            userRepository.findById(userId)
+                    .filter(User::isEnabled)
+                    .map(User::getEmail)
+                    .filter(StringUtils::hasText)
+                    .map(String::trim)
+                    .filter(email -> emails.stream().noneMatch(email::equalsIgnoreCase))
+                    .ifPresent(emails::add);
+        }
     }
 
     private String generateVisitCode() {

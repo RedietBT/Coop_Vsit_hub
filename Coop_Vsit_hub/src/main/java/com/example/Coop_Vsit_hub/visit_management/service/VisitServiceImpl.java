@@ -680,7 +680,7 @@ public class VisitServiceImpl implements VisitService {
         boolean isRoomContact = false;
         if (visit.getLocationRoom() != null && !visit.getLocationRoom().isBlank() && supervisor != null) {
             isRoomContact = meetingRoomRepository.findByNameIgnoreCase(visit.getLocationRoom()).map(room ->
-                    (room.getAssignedUserId() != null && room.getAssignedUserId().equals(supervisor.getId()))
+                    room.allCustodianIds().contains(supervisor.getId())
                             || (StringUtils.hasText(room.getContactEmail()) && StringUtils.hasText(supervisor.getEmail())
                                 && room.getContactEmail().equalsIgnoreCase(supervisor.getEmail()))
                             || (StringUtils.hasText(room.getAssignedUserName()) && (

@@ -37,6 +37,9 @@ public class UpdateMeetingRoomRequest {
 
     private String assignedUserName;
 
+    /** Everyone responsible for the room. Null leaves the current list unchanged. */
+    private java.util.List<UUID> custodianUserIds;
+
     @jakarta.validation.constraints.Email(message = "Contact email must be a valid email address.")
     @jakarta.validation.constraints.Size(max = 200, message = "Contact email cannot exceed 200 characters.")
     private String contactEmail;

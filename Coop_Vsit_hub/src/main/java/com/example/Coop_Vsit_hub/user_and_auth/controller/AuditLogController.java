@@ -41,7 +41,7 @@ public class AuditLogController {
     @GetMapping
     @Operation(summary = "Search & Filter System Audit Logs (Paginated)", description = "Retrieves security audit logs with username search, event type filtering, and pagination. Admin only.")
     public ResponseEntity<PageResponse<AuditLogResponse>> getAuditLogs(
-            @Parameter(description = "Keyword search across username")
+            @Parameter(description = "Keyword search across username, name and email")
             @RequestParam(required = false) String search,
             @Parameter(description = "Filter by audit event type")
             @RequestParam(required = false) AuditEventType eventType,
@@ -58,7 +58,8 @@ public class AuditLogController {
         Page<AuditLog> logPage;
 
         if (StringUtils.hasText(search)) {
-            logPage = auditLogRepository.findByUsernameContainingIgnoreCase(search.trim(), pageable);
+            logPage = auditLogRepository.findByUsernameContainingIgnoreCaseOrUserFullNameContainingIgnoreCaseOrUserEmailContainingIgnoreCase(
+                    search.trim(), search.trim(), search.trim(), pageable);
         } else if (eventType != null) {
             logPage = auditLogRepository.findByEventType(eventType, pageable);
         } else {

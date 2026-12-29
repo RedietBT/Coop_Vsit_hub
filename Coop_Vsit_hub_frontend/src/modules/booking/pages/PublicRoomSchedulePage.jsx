@@ -437,18 +437,18 @@ export const PublicRoomSchedulePage = () => {
       {/* ─────────────────────────────────────────────────────────────────────────────
           1. TOP LIVE HEADER & KIOSK STATUS BAR
       ───────────────────────────────────────────────────────────────────────────── */}
-      <header className={`sticky top-0 z-40 backdrop-blur-md border-b px-4 sm:px-8 py-3.5 transition-all ${headerClass}`}>
+      <header className={`md:sticky top-0 z-40 backdrop-blur-md border-b px-4 sm:px-8 py-3.5 transition-all ${headerClass}`}>
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
           {/* Logo & Platform Title */}
           <div className="flex items-center gap-3.5 w-full md:w-auto justify-between md:justify-start">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#00adef] to-sky-400 p-0.5 shadow-lg shadow-sky-500/20 flex items-center justify-center">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 shrink-0 rounded-xl bg-gradient-to-tr from-[#00adef] to-sky-400 p-0.5 shadow-lg shadow-sky-500/20 flex items-center justify-center">
                 <div className={`w-full h-full rounded-[10px] flex items-center justify-center ${isDarkMode ? 'bg-slate-900' : 'bg-white'}`}>
                   <Building className="w-5 h-5 text-[#00adef]" />
                 </div>
               </div>
-              <div>
-                <div className="flex items-center gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h1 className={`text-lg font-black tracking-tight flex items-center gap-1.5 ${isDarkMode ? 'text-white' : 'text-slate-900'}`}>
                     CoopBank <span className="text-[#00adef]">VisitHub</span>
                   </h1>
@@ -464,15 +464,7 @@ export const PublicRoomSchedulePage = () => {
             </div>
 
             {/* Quick Staff Login Link (Mobile) */}
-            <div className="md:hidden flex items-center gap-2">
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className={`p-2 rounded-xl border ${buttonSecondaryClass}`}
-                title={isDarkMode ? 'Switch to Bright Mode' : 'Switch to Dark Mode'}
-              >
-                {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-700" />}
-              </button>
+            <div className="md:hidden flex items-center gap-2 shrink-0">
               <Link
                 to="/login"
                 className="px-3 py-1.5 text-xs font-bold rounded-xl bg-[#00adef] text-white hover:bg-sky-500 transition-colors flex items-center gap-1 shadow-sm"

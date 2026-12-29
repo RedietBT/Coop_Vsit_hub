@@ -12,7 +12,8 @@ import java.util.UUID;
 @Repository
 public interface AuditLogRepository extends JpaRepository<AuditLog, UUID> {
 
-    Page<AuditLog> findByUsernameContainingIgnoreCase(String username, Pageable pageable);
+    Page<AuditLog> findByUsernameContainingIgnoreCaseOrUserFullNameContainingIgnoreCaseOrUserEmailContainingIgnoreCase(
+            String username, String fullName, String email, Pageable pageable);
 
     Page<AuditLog> findByEventType(AuditEventType eventType, Pageable pageable);
 

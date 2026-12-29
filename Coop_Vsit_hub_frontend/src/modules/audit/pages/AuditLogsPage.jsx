@@ -129,7 +129,7 @@ export const AuditLogsPage = () => {
             type="text"
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
-            placeholder="Search by username (e.g. admin, dalemu)..."
+            placeholder="Search by username, name or email..."
             className="w-full pl-10 pr-20 py-2.5 text-xs rounded-2xl bg-white border border-slate-200 shadow-xs placeholder:text-slate-400 text-slate-900 focus:outline-none focus:border-[#00adef]"
           />
           <button
@@ -209,6 +209,12 @@ export const AuditLogsPage = () => {
                       {log.userFullName && (
                         <p className="text-[10px] text-slate-400">{log.userFullName}</p>
                       )}
+                      {log.userEmail && (
+                        <a href={`mailto:${log.userEmail}`} className="block text-[10px] text-sky-600 hover:underline">{log.userEmail}</a>
+                      )}
+                      {log.userPhone && (
+                        <a href={`tel:${log.userPhone}`} className="block text-[10px] text-slate-500 hover:underline">{log.userPhone}</a>
+                      )}
                     </td>
                     <td className="py-3.5 px-5 font-mono text-slate-500 text-[11px]">
                       {log.ipAddress || '127.0.0.1'}
@@ -224,7 +230,7 @@ export const AuditLogsPage = () => {
                         {log.status}
                       </span>
                     </td>
-                    <td className="py-3.5 px-5 text-slate-600 max-w-xs truncate text-[11px]">
+                    <td className="py-3.5 px-5 text-slate-600 min-w-[18rem] max-w-md whitespace-normal break-words text-[11px]">
                       {log.details || '—'}
                     </td>
                   </tr>

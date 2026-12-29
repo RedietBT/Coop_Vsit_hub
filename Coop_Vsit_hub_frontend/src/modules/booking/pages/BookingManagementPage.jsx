@@ -45,6 +45,7 @@ import Modal from '@/shared/components/ui/Modal';
 import Input from '@/shared/components/ui/Input';
 import Spinner from '@/shared/components/ui/Spinner';
 import { resolveImageUrl } from '@/core/utils/imageUtils';
+import CustodianPicker from '@/shared/components/CustodianPicker';
 
 export const BookingManagementPage = () => {
   const navigate = useNavigate();
@@ -114,6 +115,7 @@ export const BookingManagementPage = () => {
     assignedUserId: null,
     assignedUserName: '',
     contactEmail: '',
+    custodians: [],
     description: '',
     refreshmentsAvailable: false,
     refreshmentOptions: '',
@@ -492,6 +494,7 @@ export const BookingManagementPage = () => {
         room.floorLocation?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         room.department?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         room.assignedUserName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        room.custodians?.some((c) => c.fullName?.toLowerCase().includes(searchQuery.toLowerCase())) ||
         room.contactEmail?.toLowerCase().includes(searchQuery.toLowerCase());
 
       const matchesCapacity =
@@ -525,17 +528,6 @@ export const BookingManagementPage = () => {
   const handleOpenEditModal = (room) => {
     setEditingRoomId(room.id);
 
-    // Auto-detect assigned user from usersList if assignedUserId is missing
-    let matchedUserId = room.assignedUserId || null;
-    if (!matchedUserId && usersList.length > 0) {
-      const match = usersList.find(
-        (u) =>
-          (room.contactEmail && u.email && u.email.trim().toLowerCase() === room.contactEmail.trim().toLowerCase()) ||
-          (room.assignedUserName && (u.fullName === room.assignedUserName || u.username === room.assignedUserName))
-      );
-      if (match) matchedUserId = match.id;
-    }
-
     setFormData({
       name: room.name || '',
       floorLocation: room.floorLocation || '',
@@ -543,9 +535,10 @@ export const BookingManagementPage = () => {
       department: isSecretary ? userDept : room.department || '',
       capacity: room.capacity || 12,
       imageUrl: room.imageUrl || '',
-      assignedUserId: matchedUserId,
+      assignedUserId: room.assignedUserId || null,
       assignedUserName: room.assignedUserName || '',
       contactEmail: room.contactEmail || '',
+      custodians: room.custodians || [],
       description: room.description || '',
       refreshmentsAvailable: Boolean(room.refreshmentsAvailable),
       refreshmentOptions: room.refreshmentOptions || '',
@@ -587,6 +580,7 @@ export const BookingManagementPage = () => {
         capacity: parseInt(formData.capacity, 10) || 1,
         imageUrl: formData.imageUrl?.trim() || null,
         assignedUserId: formData.assignedUserId || null,
+        custodianUserIds: formData.custodians.map((c) => c.id),
         assignedUserName: formData.assignedUserName?.trim() || null,
         contactEmail: formData.contactEmail?.trim() || null,
         description: formData.description?.trim() || null,
@@ -1187,7 +1181,7 @@ export const BookingManagementPage = () => {
                       <div className="flex items-center gap-1.5 font-bold text-slate-800">
                         <User className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                         <span className={`truncate ${!room.assignedUserName ? 'text-slate-400 font-normal italic' : ''}`}>
-                          {room.assignedUserName || 'Not assigned yet'}
+                          {room.custodians?.map((c) => c.fullName).join(', ') || room.assignedUserName || 'Not assigned yet'}
                         </span>
                       </div>
                       {room.contactEmail && (
@@ -1408,73 +1402,27 @@ export const BookingManagementPage = () => {
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 font-bold text-xs text-amber-900">
                   <Shield className="w-4 h-4 text-amber-600" />
-                  <span>Person in Charge of Room (Custodian)</span>
+                  <span>People in Charge of Room (Custodians)</span>
                 </div>
                 <span className="text-[10px] text-amber-700 font-medium">Designated Staff Contact</span>
               </div>
 
-              {/* Users Dropdown */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Select Staff Member <span className="text-slate-400 font-normal">(Fetched from bank users)</span>
+                  Responsible Staff <span className="text-slate-400 font-normal">(you can add several)</span>
                 </label>
-                <select
-                  value={formData.assignedUserId || ''}
-                  onChange={(e) => {
-                    const selId = e.target.value;
-                    if (!selId) {
-                      setFormData((prev) => ({
-                        ...prev,
-                        assignedUserId: null,
-                        assignedUserName: '',
-                        contactEmail: '',
-                      }));
-                      return;
-                    }
-                    const selected = usersList.find((u) => String(u.id) === String(selId));
-                    if (selected) {
-                      const name = selected.fullName || selected.username;
-                      setFormData((prev) => ({
-                        ...prev,
-                        assignedUserId: selected.id,
-                        assignedUserName: name,
-                        contactEmail: selected.email || '',
-                      }));
-                    }
-                  }}
-                  disabled={isLoadingUsers}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-amber-200 bg-white focus:outline-none focus:border-amber-400 font-medium text-slate-800"
-                >
-                  <option value="">-- Select Person in Charge (or leave unassigned) --</option>
-                  {usersList.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.fullName ? `${u.fullName} (${u.username})` : u.username} {u.department ? `• ${u.department}` : ''} — {u.email}
-                    </option>
-                  ))}
-                </select>
-                {isLoadingUsers && (
-                  <p className="text-[10px] text-slate-400 mt-1">Loading users...</p>
-                )}
+                <CustodianPicker
+                  users={usersList}
+                  selected={formData.custodians}
+                  isLoading={isLoadingUsers}
+                  onChange={(custodians) => setFormData((prev) => ({ ...prev, custodians }))}
+                />
               </div>
 
-              {/* Custodian Name and Email Inputs */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    In-Charge Staff Member / Custodian Name
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Sister Aster (Executive Secretary)"
-                    value={formData.assignedUserName}
-                    onChange={(e) => setFormData({ ...formData, assignedUserName: e.target.value })}
-                    className="w-full px-3 py-1.5 text-xs rounded-xl border border-amber-200 bg-white focus:outline-none focus:border-amber-400"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                    Contact Email Address
+                    Extra Contact Email (optional, e.g. a shared mailbox)
                   </label>
                   <input
                     type="email"
@@ -1489,7 +1437,7 @@ export const BookingManagementPage = () => {
               <div className="p-2.5 rounded-xl bg-amber-100/60 text-[11px] text-amber-900 flex items-start gap-2">
                 <Info className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
                 <span className="leading-relaxed">
-                  The person in charge oversees room access, receives automated reservation &amp; cancellation notices, and is authorized to release or cancel bookings for this facility.
+                  Everyone listed oversees room access, receives automated reservation &amp; cancellation notices, is told when the room details change, and is authorized to release or cancel bookings for this facility.
                 </span>
               </div>
             </div>

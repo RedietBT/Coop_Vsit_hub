@@ -32,6 +32,12 @@ public class AuditLog {
     @Column(name = "user_full_name", length = 150)
     private String userFullName;
 
+    @Column(name = "user_email", length = 100)
+    private String userEmail;
+
+    @Column(name = "user_phone", length = 20)
+    private String userPhone;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "event_type", length = 50, nullable = false)
     private AuditEventType eventType;
