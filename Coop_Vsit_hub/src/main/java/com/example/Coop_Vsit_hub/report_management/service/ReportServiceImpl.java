@@ -2,18 +2,22 @@ package com.example.coop_vsit_hub.report_management.service;
 
 import com.example.coop_vsit_hub.feedback_management.model.VisitFeedback;
 import com.example.coop_vsit_hub.feedback_management.repository.VisitFeedbackRepository;
+import com.example.coop_vsit_hub.report_management.dto.ReportFilter;
+import com.example.coop_vsit_hub.report_management.dto.ReportFilterOptionsDto;
 import com.example.coop_vsit_hub.report_management.dto.ReportSummaryDto;
 import com.example.coop_vsit_hub.report_management.dto.VisitorReportItemDto;
+import com.example.coop_vsit_hub.room_booking_management.enums.RoomBookingStatus;
+import com.example.coop_vsit_hub.room_booking_management.model.RoomBooking;
+import com.example.coop_vsit_hub.room_booking_management.repository.RoomBookingRepository;
 import com.example.coop_vsit_hub.user_and_auth.dto.PageResponse;
+import com.example.coop_vsit_hub.user_and_auth.model.User;
 import com.example.coop_vsit_hub.visit_management.enums.VisitStatus;
+import com.example.coop_vsit_hub.visit_management.enums.VisitType;
+import com.example.coop_vsit_hub.visit_management.model.Organization;
 import com.example.coop_vsit_hub.visit_management.model.Visit;
 import com.example.coop_vsit_hub.visit_management.repository.VisitRepository;
-import com.lowagie.text.*;
-import com.lowagie.text.pdf.PdfPCell;
-import com.lowagie.text.pdf.PdfPTable;
-import com.lowagie.text.pdf.PdfWriter;
+import jakarta.persistence.criteria.*;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -22,35 +26,41 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.awt.Color;
-import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
-import java.util.List;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class ReportServiceImpl implements ReportService {
 
     private final VisitRepository visitRepository;
     private final VisitFeedbackRepository feedbackRepository;
-    private final com.example.coop_vsit_hub.room_booking_management.repository.RoomBookingRepository roomBookingRepository;
+    private final RoomBookingRepository roomBookingRepository;
 
-    private static final DateTimeFormatter DATE_TIME_FORMATTER =
-            DateTimeFormatter.ofPattern("M/d/yyyy, h:mm:ss a").withZone(ZoneId.systemDefault());
+    private final ReportExportRenderer exportRenderer;
+
+    private static final Sort LATEST_FIRST = Sort.by(Sort.Direction.DESC, "createdAt", "id");
+    private static final int LOOKUP_BATCH_SIZE = 1000;
+    private static final Set<VisitStatus> NEVER_AUTO_COMPLETED =
+            EnumSet.of(VisitStatus.CANCELLED, VisitStatus.REJECTED, VisitStatus.DRAFT);
+    private static final List<String> SEARCHED_VISIT_FIELDS = List.of(
+            "visitCode", "title", "visitObjective",
+            "visitorFirstName", "visitorMiddleName", "visitorSurname", "visitorPhone", "visitorEmail",
+            "individualGuestFirstName", "individualGuestMiddleName", "individualGuestLastName",
+            "individualGuestPhone", "individualGuestEmail");
 
     @Override
     @Transactional(readOnly = true)
-    public ReportSummaryDto getReportSummary(Instant startDate, Instant endDate, String department, String engagementType) {
-        Specification<Visit> spec = buildFilterSpec(startDate, endDate, department, engagementType);
-        List<Visit> visits = visitRepository.findAll(spec);
+    public ReportSummaryDto getReportSummary(ReportFilter filter) {
+        return buildSummary(filter, loadRecords(filter));
+    }
+
+    private ReportSummaryDto buildSummary(ReportFilter filter, ReportRecords records) {
+        List<Visit> visits = records.visits();
 
         long totalVisitors = visits.stream().mapToInt(Visit::getVisitorCount).sum();
         if (totalVisitors == 0 && !visits.isEmpty()) {
@@ -61,30 +71,39 @@ public class ReportServiceImpl implements ReportService {
                 .map(v -> v.getOpportunityValue() != null ? v.getOpportunityValue() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        long activeCount = visits.stream()
-                .filter(v -> {
-                    boolean isEnded = v.getStatus() == VisitStatus.COMPLETED
-                            || v.getActualCheckOutTime() != null
-                            || (v.getScheduledEndTime() != null && v.getScheduledEndTime().isBefore(Instant.now()));
-                    return !isEnded && v.getStatus() == VisitStatus.IN_PROGRESS;
-                })
-                .count();
+        // Counted on the displayed status so these totals agree with the table and the status filter
+        Map<VisitStatus, Long> statusCounts = visits.stream()
+                .collect(Collectors.groupingBy(v -> effectiveStatus(v, records.booking(v)),
+                        () -> new EnumMap<>(VisitStatus.class), Collectors.counting()));
+        long activeCount = statusCounts.getOrDefault(VisitStatus.IN_PROGRESS, 0L);
+        long completedCount = statusCounts.getOrDefault(VisitStatus.COMPLETED, 0L);
+        List<ReportSummaryDto.StatusCountDto> statusDist = statusCounts.entrySet().stream()
+                .map(e -> new ReportSummaryDto.StatusCountDto(e.getKey().name(), e.getValue(),
+                        String.format("%.0f%%", e.getValue() * 100.0 / visits.size())))
+                .sorted(Comparator.comparingLong(ReportSummaryDto.StatusCountDto::getCount).reversed())
+                .toList();
 
-        long completedCount = visits.stream()
-                .filter(v -> {
-                    return v.getStatus() == VisitStatus.COMPLETED
-                            || v.getActualCheckOutTime() != null
-                            || (v.getScheduledEndTime() != null && v.getScheduledEndTime().isBefore(Instant.now())
-                                && v.getStatus() != VisitStatus.CANCELLED && v.getStatus() != VisitStatus.REJECTED && v.getStatus() != VisitStatus.DRAFT);
-                })
-                .count();
+        // Average over visits that took or will take place and have known times
+        OptionalDouble avgDuration = visits.stream()
+                .filter(v -> v.getStatus() != VisitStatus.CANCELLED && v.getStatus() != VisitStatus.REJECTED)
+                .map(this::knownDurationMinutes)
+                .filter(Objects::nonNull)
+                .mapToLong(Long::longValue)
+                .average();
+        Long avgDurationMinutes = avgDuration.isPresent() ? Math.round(avgDuration.getAsDouble()) : null;
+
+        DoubleSummaryStatistics ratings = visits.stream()
+                .map(v -> averageRating(records.feedback(v)))
+                .filter(Objects::nonNull)
+                .mapToDouble(Double::doubleValue)
+                .summaryStatistics();
 
         // Find top department
         Map<String, Long> deptCounts = visits.stream()
                 .filter(v -> v.getRequestingDepartment() != null && !v.getRequestingDepartment().isBlank())
-                .collect(Collectors.groupingBy(Visit::getRequestingDepartment, Collectors.counting()));
+                .collect(Collectors.groupingBy(v -> v.getRequestingDepartment().trim(), ReportServiceImpl::caseInsensitiveMap, Collectors.counting()));
 
-        String topDept = "General Operations";
+        String topDept = "None";
         long topDeptCount = 0;
         if (!deptCounts.isEmpty()) {
             Map.Entry<String, Long> topEntry = Collections.max(deptCounts.entrySet(), Map.Entry.comparingByValue());
@@ -95,7 +114,7 @@ public class ReportServiceImpl implements ReportService {
         // Find top meeting room
         Map<String, Long> roomCounts = visits.stream()
                 .filter(v -> v.getLocationRoom() != null && !v.getLocationRoom().isBlank())
-                .collect(Collectors.groupingBy(v -> v.getLocationRoom().trim(), Collectors.counting()));
+                .collect(Collectors.groupingBy(v -> v.getLocationRoom().trim(), ReportServiceImpl::caseInsensitiveMap, Collectors.counting()));
 
         String topRoom = "None";
         long topRoomCount = 0;
@@ -133,7 +152,7 @@ public class ReportServiceImpl implements ReportService {
         deptDist.sort((a, b) -> Long.compare(b.getCount(), a.getCount()));
 
         // 2. Dynamic Room Average Dwell Duration
-        Map<String, List<Long>> roomDurations = new HashMap<>();
+        Map<String, List<Long>> roomDurations = caseInsensitiveMap();
         for (Visit v : visits) {
             String rName = (v.getLocationRoom() != null && !v.getLocationRoom().isBlank())
                     ? v.getLocationRoom().trim() : "Main Reception";
@@ -164,9 +183,9 @@ public class ReportServiceImpl implements ReportService {
         roomDwellStats.sort((a, b) -> Long.compare(b.getAvgMinutes(), a.getAvgMinutes()));
 
         // 2b. Dynamic Department Average Dwell Duration
-        Map<String, List<Long>> deptDurations = new HashMap<>();
+        Map<String, List<Long>> deptDurations = caseInsensitiveMap();
         for (Visit v : visits) {
-            String dName = v.getRequestingDepartment() != null ? v.getRequestingDepartment() : "General Reception";
+            String dName = v.getRequestingDepartment() != null ? v.getRequestingDepartment().trim() : "General Reception";
             long durationMinutes = 30;
             if (v.getActualCheckInTime() != null && v.getActualCheckOutTime() != null) {
                 durationMinutes = Math.max(5, Duration.between(v.getActualCheckInTime(), v.getActualCheckOutTime()).toMinutes());
@@ -204,11 +223,11 @@ public class ReportServiceImpl implements ReportService {
         }
 
         long internalCount = visits.stream()
-                .filter(v -> v.getVisitType() == com.example.coop_vsit_hub.visit_management.enums.VisitType.INTERNAL)
+                .filter(v -> v.getVisitType() == VisitType.INTERNAL)
                 .count();
         long externalCount = visits.stream()
-                .filter(v -> v.getVisitType() == com.example.coop_vsit_hub.visit_management.enums.VisitType.EXTERNAL
-                        || v.getVisitType() == com.example.coop_vsit_hub.visit_management.enums.VisitType.VIP_DELEGATION)
+                .filter(v -> v.getVisitType() == VisitType.EXTERNAL
+                        || v.getVisitType() == VisitType.VIP_DELEGATION)
                 .count();
         long totalEngagements = internalCount + externalCount;
         double internalPct = totalEngagements > 0 ? (double) internalCount * 100.0 / totalEngagements : 0.0;
@@ -217,6 +236,15 @@ public class ReportServiceImpl implements ReportService {
         double convRate = grandTotalVisits > 0 ? (completedCount / (double) grandTotalVisits) * 100.0 : 0.0;
 
         return ReportSummaryDto.builder()
+                .totalVisits(visits.size())
+                .totalVisitsUnfiltered(visitRepository.count())
+                .appliedFilters(describeFilters(filter))
+                .cancelledVisitsCount(statusCounts.getOrDefault(VisitStatus.CANCELLED, 0L))
+                .statusDistribution(statusDist)
+                .avgDurationMinutes(avgDurationMinutes)
+                .avgDurationFormatted(avgDurationMinutes != null ? formatMinutes(avgDurationMinutes) : null)
+                .averageRating(ratings.getCount() > 0 ? Math.round(ratings.getAverage() * 10.0) / 10.0 : null)
+                .ratedVisitsCount(ratings.getCount())
                 .totalVisitors(totalVisitors)
                 .topDepartment(topDept)
                 .topDepartmentVisitorsCount(topDeptCount)
@@ -242,276 +270,127 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     @Transactional(readOnly = true)
-    public PageResponse<VisitorReportItemDto> getDetailedReport(Instant startDate, Instant endDate, String department, String engagementType, int page, int size) {
-        Specification<Visit> spec = buildFilterSpec(startDate, endDate, department, engagementType);
-        Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, size), Sort.by(Sort.Direction.DESC, "createdAt"));
-        Page<Visit> visitPage = visitRepository.findAll(spec, pageable);
+    public ReportFilterOptionsDto getFilterOptions() {
+        return new ReportFilterOptionsDto(
+                distinctIgnoringCase(visitRepository.findDistinctDepartments()),
+                distinctIgnoringCase(visitRepository.findDistinctRooms()));
+    }
 
-        Page<VisitorReportItemDto> dtoPage = visitPage.map(this::mapToReportItem);
-        return PageResponse.from(dtoPage);
+    /** Groups names the way the filters match them, so "Room A" and "room a" are one entry. */
+    private static <V> Map<String, V> caseInsensitiveMap() {
+        return new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    }
+
+    private List<String> distinctIgnoringCase(List<String> values) {
+        Set<String> sorted = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        sorted.addAll(values);
+        return List.copyOf(sorted);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public List<VisitorReportItemDto> getAllReportItems(Instant startDate, Instant endDate, String department, String engagementType) {
-        Specification<Visit> spec = buildFilterSpec(startDate, endDate, department, engagementType);
-        List<Visit> visits = visitRepository.findAll(spec, Sort.by(Sort.Direction.DESC, "createdAt"));
-        return visits.stream().map(this::mapToReportItem).collect(Collectors.toList());
+    public PageResponse<VisitorReportItemDto> getDetailedReport(ReportFilter filter, int page, int size) {
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, size), LATEST_FIRST);
+        Page<Visit> visitPage = visitRepository.findAll(buildFilterSpec(filter), pageable);
+        ReportRecords records = withRelated(visitPage.getContent());
+
+        return PageResponse.from(visitPage.map(v -> mapToReportItem(v, records)));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public byte[] exportCsv(Instant startDate, Instant endDate, String department, String engagementType) {
-        List<VisitorReportItemDto> items = getAllReportItems(startDate, endDate, department, engagementType);
-        StringBuilder sb = new StringBuilder();
-
-        // 1. Write standard UTF-8 Byte Order Mark (BOM) so Excel opens UTF-8 directly without question marks or column merging
-        sb.append('\uFEFF');
-
-        // CSV Header with all comprehensive information
-        sb.append("Visit / Booking Code,")
-          .append("Meeting Name / Title,")
-          .append("Reason / Purpose / Agenda,")
-          .append("Engagement Type,")
-          .append("Visitor / Guest Name,")
-          .append("Visitor Phone,")
-          .append("Visitor Email,")
-          .append("Guest Organization,")
-          .append("Visitor Count / Attendees,")
-          .append("Meeting Room / Facility,")
-          .append("Managing Department,")
-          .append("Host / Reserving Staff,")
-          .append("Host Phone,")
-          .append("Host Email,")
-          .append("Requested Amenities & Refreshments,")
-          .append("Scheduled Start Time,")
-          .append("Scheduled End Time,")
-          .append("Actual Check-In Time,")
-          .append("Actual Check-Out Time,")
-          .append("Duration,")
-          .append("Status,")
-          .append("Cancellation Reason,")
-          .append("Cancelled By,")
-          .append("Visitor Feedback / Rating,")
-          .append("Pipeline Opportunity ($ USD),")
-          .append("Created Date\n");
-
-        for (VisitorReportItemDto item : items) {
-            String engTypeDisplay = "INTERNAL".equalsIgnoreCase(item.getEngagementType()) ? "Internal (Staff Only)" : "External (Stakeholders)";
-            sb.append(escapeCsv(item.getVisitCode())).append(",");
-            sb.append(escapeCsv(item.getMeetingTitle())).append(",");
-            sb.append(escapeCsv(item.getPurpose())).append(",");
-            sb.append(escapeCsv(engTypeDisplay)).append(",");
-            sb.append(escapeCsv(item.getName())).append(",");
-            sb.append(escapeCsv(item.getPhone())).append(",");
-            sb.append(escapeCsv(item.getEmail())).append(",");
-            sb.append(escapeCsv(item.getGuestOrganization())).append(",");
-            sb.append(item.getVisitorCount() != null ? item.getVisitorCount() : 1).append(",");
-            sb.append(escapeCsv(item.getFloor())).append(",");
-            sb.append(escapeCsv(item.getDepartment())).append(",");
-            sb.append(escapeCsv(item.getMeetingWith())).append(",");
-            sb.append(escapeCsv(item.getHostPhone())).append(",");
-            sb.append(escapeCsv(item.getHostEmail())).append(",");
-            sb.append(escapeCsv(item.getRequestedItems())).append(",");
-            sb.append(escapeCsv(formatDateTime(item.getScheduledStartTime()))).append(",");
-            sb.append(escapeCsv(formatDateTime(item.getScheduledEndTime()))).append(",");
-            sb.append(escapeCsv(formatDateTime(item.getCheckInTime()))).append(",");
-            sb.append(escapeCsv(formatDateTime(item.getCheckOutTime()))).append(",");
-            sb.append(escapeCsv(item.getDuration())).append(",");
-            sb.append(escapeCsv(item.getStatus())).append(",");
-            sb.append(escapeCsv(item.getCancellationReason())).append(",");
-            sb.append(escapeCsv(item.getCancelledBy())).append(",");
-            sb.append(escapeCsv(item.getFeedback())).append(",");
-            sb.append(item.getOpportunityValue() != null ? item.getOpportunityValue().toString() : "0").append(",");
-            sb.append(escapeCsv(formatDateTime(item.getCreatedAt()))).append("\n");
-        }
-
-        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    public byte[] exportCsv(ReportFilter filter) {
+        return exportRenderer.toCsv(loadExport(filter));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public byte[] exportExcel(Instant startDate, Instant endDate, String department, String engagementType) {
-        List<VisitorReportItemDto> items = getAllReportItems(startDate, endDate, department, engagementType);
-        StringBuilder sb = new StringBuilder();
-
-        sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-        sb.append("<?mso-application progid=\"Excel.Sheet\"?>\n");
-        sb.append("<Workbook xmlns=\"urn:schemas-microsoft-com:office:spreadsheet\"\n");
-        sb.append(" xmlns:o=\"urn:schemas-microsoft-com:office:office\"\n");
-        sb.append(" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"\n");
-        sb.append(" xmlns:ss=\"urn:schemas-microsoft-com:office:spreadsheet\"\n");
-        sb.append(" xmlns:html=\"http://www.w3.org/TR/REC-html40\">\n");
-        sb.append(" <Styles>\n");
-        sb.append("  <Style ss:ID=\"Default\" ss:Name=\"Normal\">\n");
-        sb.append("   <Alignment ss:Vertical=\"Center\"/>\n");
-        sb.append("   <Font ss:FontName=\"Calibri\" x:Family=\"Swiss\" ss:Size=\"11\" ss:Color=\"#1F2937\"/>\n");
-        sb.append("  </Style>\n");
-        sb.append("  <Style ss:ID=\"HeaderStyle\">\n");
-        sb.append("   <Alignment ss:Horizontal=\"Center\" ss:Vertical=\"Center\" ss:WrapText=\"1\"/>\n");
-        sb.append("   <Borders>\n");
-        sb.append("    <Border ss:Position=\"Bottom\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#0072BC\"/>\n");
-        sb.append("    <Border ss:Position=\"Left\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#0072BC\"/>\n");
-        sb.append("    <Border ss:Position=\"Right\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#0072BC\"/>\n");
-        sb.append("    <Border ss:Position=\"Top\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#0072BC\"/>\n");
-        sb.append("   </Borders>\n");
-        sb.append("   <Font ss:FontName=\"Calibri\" x:Family=\"Swiss\" ss:Size=\"11\" ss:Color=\"#FFFFFF\" ss:Bold=\"1\"/>\n");
-        sb.append("   <Interior ss:Color=\"#00ADEF\" ss:Pattern=\"Solid\"/>\n");
-        sb.append("  </Style>\n");
-        sb.append("  <Style ss:ID=\"DataStyle\">\n");
-        sb.append("   <Alignment ss:Vertical=\"Center\"/>\n");
-        sb.append("   <Borders>\n");
-        sb.append("    <Border ss:Position=\"Bottom\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#E5E7EB\"/>\n");
-        sb.append("    <Border ss:Position=\"Left\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#E5E7EB\"/>\n");
-        sb.append("    <Border ss:Position=\"Right\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#E5E7EB\"/>\n");
-        sb.append("    <Border ss:Position=\"Top\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#E5E7EB\"/>\n");
-        sb.append("   </Borders>\n");
-        sb.append("   <Font ss:FontName=\"Calibri\" x:Family=\"Swiss\" ss:Size=\"10\" ss:Color=\"#1F2937\"/>\n");
-        sb.append("  </Style>\n");
-        sb.append("  <Style ss:ID=\"CodeStyle\">\n");
-        sb.append("   <Alignment ss:Vertical=\"Center\" ss:Horizontal=\"Center\"/>\n");
-        sb.append("   <Borders>\n");
-        sb.append("    <Border ss:Position=\"Bottom\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#E5E7EB\"/>\n");
-        sb.append("    <Border ss:Position=\"Left\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#E5E7EB\"/>\n");
-        sb.append("    <Border ss:Position=\"Right\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#E5E7EB\"/>\n");
-        sb.append("    <Border ss:Position=\"Top\" ss:LineStyle=\"Continuous\" ss:Weight=\"1\" ss:Color=\"#E5E7EB\"/>\n");
-        sb.append("   </Borders>\n");
-        sb.append("   <Font ss:FontName=\"Consolas\" x:Family=\"Modern\" ss:Size=\"10\" ss:Color=\"#00ADEF\" ss:Bold=\"1\"/>\n");
-        sb.append("  </Style>\n");
-        sb.append(" </Styles>\n");
-
-        sb.append(" <Worksheet ss:Name=\"Visitor &amp; Room Report\">\n");
-        sb.append("  <Table>\n");
-        int[] widths = {120, 180, 220, 150, 160, 120, 160, 160, 90, 150, 150, 150, 120, 160, 180, 140, 140, 140, 140, 90, 100, 180, 120, 90, 100, 140};
-        for (int w : widths) {
-            sb.append("   <Column ss:Width=\"").append(w).append("\"/>\n");
-        }
-
-        String[] headers = {
-            "Visit / Booking Code", "Meeting Name / Title", "Reason / Purpose / Agenda", "Engagement Type", "Visitor / Guest Name",
-            "Visitor Phone", "Visitor Email", "Guest Organization", "Attendees", "Meeting Room / Facility",
-            "Managing Department", "Host / Reserving Staff", "Host Phone", "Host Email", "Requested Amenities",
-            "Scheduled Start Time", "Scheduled End Time", "Actual Check-In Time", "Actual Check-Out Time",
-            "Duration", "Status", "Cancellation Reason", "Cancelled By", "Feedback Rating", "Pipeline ($ USD)", "Created Date"
-        };
-        sb.append("   <Row ss:Height=\"28\">\n");
-        for (String h : headers) {
-            sb.append("    <Cell ss:StyleID=\"HeaderStyle\"><Data ss:Type=\"String\">").append(escapeXml(h)).append("</Data></Cell>\n");
-        }
-        sb.append("   </Row>\n");
-
-        for (VisitorReportItemDto item : items) {
-            String engTypeDisplay = "INTERNAL".equalsIgnoreCase(item.getEngagementType()) ? "Internal (Staff Only)" : "External (Stakeholders)";
-            sb.append("   <Row ss:Height=\"20\">\n");
-            addXmlCell(sb, "CodeStyle", item.getVisitCode());
-            addXmlCell(sb, "DataStyle", item.getMeetingTitle());
-            addXmlCell(sb, "DataStyle", item.getPurpose());
-            addXmlCell(sb, "DataStyle", engTypeDisplay);
-            addXmlCell(sb, "DataStyle", item.getName());
-            addXmlCell(sb, "DataStyle", item.getPhone());
-            addXmlCell(sb, "DataStyle", item.getEmail());
-            addXmlCell(sb, "DataStyle", item.getGuestOrganization());
-            addXmlNumberCell(sb, "DataStyle", item.getVisitorCount() != null ? item.getVisitorCount() : 1);
-            addXmlCell(sb, "DataStyle", item.getFloor());
-            addXmlCell(sb, "DataStyle", item.getDepartment());
-            addXmlCell(sb, "DataStyle", item.getMeetingWith());
-            addXmlCell(sb, "DataStyle", item.getHostPhone());
-            addXmlCell(sb, "DataStyle", item.getHostEmail());
-            addXmlCell(sb, "DataStyle", item.getRequestedItems());
-            addXmlCell(sb, "DataStyle", formatDateTime(item.getScheduledStartTime()));
-            addXmlCell(sb, "DataStyle", formatDateTime(item.getScheduledEndTime()));
-            addXmlCell(sb, "DataStyle", formatDateTime(item.getCheckInTime()));
-            addXmlCell(sb, "DataStyle", formatDateTime(item.getCheckOutTime()));
-            addXmlCell(sb, "DataStyle", item.getDuration());
-            addXmlCell(sb, "DataStyle", item.getStatus());
-            addXmlCell(sb, "DataStyle", item.getCancellationReason());
-            addXmlCell(sb, "DataStyle", item.getCancelledBy());
-            addXmlCell(sb, "DataStyle", item.getFeedback());
-            addXmlNumberCell(sb, "DataStyle", item.getOpportunityValue() != null ? item.getOpportunityValue() : 0);
-            addXmlCell(sb, "DataStyle", formatDateTime(item.getCreatedAt()));
-            sb.append("   </Row>\n");
-        }
-
-        sb.append("  </Table>\n");
-        sb.append(" </Worksheet>\n");
-        sb.append("</Workbook>\n");
-
-        return sb.toString().getBytes(StandardCharsets.UTF_8);
+    public byte[] exportExcel(ReportFilter filter) {
+        return exportRenderer.toExcel(loadExport(filter));
     }
 
     @Override
     @Transactional(readOnly = true)
-    public byte[] exportPdf(Instant startDate, Instant endDate, String department, String engagementType) {
-        List<VisitorReportItemDto> items = getAllReportItems(startDate, endDate, department, engagementType);
-        ReportSummaryDto summary = getReportSummary(startDate, endDate, department, engagementType);
+    public byte[] exportPdf(ReportFilter filter) {
+        return exportRenderer.toPdf(loadExport(filter));
+    }
 
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document document = new Document(PageSize.A4.rotate(), 20, 20, 30, 30);
-            PdfWriter.getInstance(document, out);
-            document.open();
+    private ReportExportRenderer.ReportExport loadExport(ReportFilter filter) {
+        ReportRecords records = loadRecords(filter);
+        return new ReportExportRenderer.ReportExport(
+                buildSummary(filter, records),
+                records.visits().stream().map(v -> mapToReportItem(v, records)).toList());
+    }
 
-            // Title & CoopBank Branding
-            Font titleFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 16, new Color(0, 173, 239));
-            Paragraph title = new Paragraph("Cooperative Bank of Oromia - Visitor Report & Analytics", titleFont);
-            title.setAlignment(Element.ALIGN_LEFT);
-            document.add(title);
+    /** Visits together with their linked bookings and feedback, keyed by visit id. */
+    private record ReportRecords(List<Visit> visits, Map<UUID, RoomBooking> bookings, Map<UUID, VisitFeedback> feedbacks) {
+        RoomBooking booking(Visit visit) {
+            return bookings.get(visit.getId());
+        }
 
-            Font subFont = FontFactory.getFont(FontFactory.HELVETICA, 10, Color.GRAY);
-            Paragraph sub = new Paragraph("Executive & Innovation Hub | Exported on " + DATE_TIME_FORMATTER.format(Instant.now()), subFont);
-            sub.setSpacingAfter(15);
-            document.add(sub);
-
-            // Summary Highlights Box Table
-            PdfPTable summaryTable = new PdfPTable(4);
-            summaryTable.setWidthPercentage(100);
-            summaryTable.setSpacingAfter(15);
-
-            addSummaryCell(summaryTable, "Total Visitors", String.valueOf(summary.getTotalVisitors()), new Color(0, 173, 239));
-            addSummaryCell(summaryTable, "Top Department", summary.getTopDepartment(), new Color(138, 43, 226));
-            addSummaryCell(summaryTable, "Active In-Lobby", String.valueOf(summary.getActiveVisitorsCount()), new Color(227, 133, 36));
-            addSummaryCell(summaryTable, "Completed Visits", String.valueOf(summary.getCompletedVisitorsCount()), new Color(46, 139, 87));
-            document.add(summaryTable);
-
-            // Detailed Visitors Table
-            PdfPTable table = new PdfPTable(8);
-            table.setWidthPercentage(100);
-            table.setWidths(new float[]{1.5f, 2.5f, 2.5f, 2.0f, 2.0f, 1.8f, 1.2f, 1.6f});
-
-            // Table Headers
-            String[] headers = {"Visit Code", "Visitor & Org", "Meeting Name / Purpose", "Room", "Host", "Check-In Time", "Duration", "Feedback"};
-            for (String header : headers) {
-                PdfPCell cell = new PdfPCell(new Phrase(header, FontFactory.getFont(FontFactory.HELVETICA_BOLD, 9, Color.WHITE)));
-                cell.setBackgroundColor(new Color(0, 173, 239));
-                cell.setPadding(6);
-                cell.setHorizontalAlignment(Element.ALIGN_CENTER);
-                table.addCell(cell);
-            }
-
-            // Table Rows
-            Font rowFont = FontFactory.getFont(FontFactory.HELVETICA, 8, Color.DARK_GRAY);
-            for (VisitorReportItemDto item : items) {
-                table.addCell(createCell(item.getVisitCode(), rowFont));
-                String visitorText = item.getName() + (item.getGuestOrganization() != null && !item.getGuestOrganization().isBlank() ? "\n(" + item.getGuestOrganization() + ")" : "") + (item.getPhone() != null && !item.getPhone().equals("—") ? "\n" + item.getPhone() : "");
-                table.addCell(createCell(visitorText, rowFont));
-                String meetingText = item.getMeetingTitle() + (item.getPurpose() != null && !item.getPurpose().isBlank() ? "\n" + item.getPurpose() : "") + (item.getRequestedItems() != null && !item.getRequestedItems().isBlank() ? "\nItems: " + item.getRequestedItems() : "");
-                table.addCell(createCell(meetingText, rowFont));
-                table.addCell(createCell(item.getFloor() != null && !item.getFloor().isBlank() ? item.getFloor() : "—", rowFont));
-                table.addCell(createCell(item.getMeetingWith() != null && !item.getMeetingWith().isBlank() ? item.getMeetingWith() : "—", rowFont));
-                table.addCell(createCell(item.getCheckInTime() != null ? DATE_TIME_FORMATTER.format(item.getCheckInTime()) : "—", rowFont));
-                table.addCell(createCell(item.getDuration(), rowFont));
-                table.addCell(createCell(item.getFeedback(), rowFont));
-            }
-
-            document.add(table);
-            document.close();
-            return out.toByteArray();
-        } catch (Exception e) {
-            log.error("Failed to generate PDF report: {}", e.getMessage(), e);
-            throw new IllegalStateException("Failed to generate PDF report: " + e.getMessage());
+        VisitFeedback feedback(Visit visit) {
+            return feedbacks.get(visit.getId());
         }
     }
 
-    private VisitorReportItemDto mapToReportItem(Visit visit) {
+    private ReportRecords loadRecords(ReportFilter filter) {
+        return withRelated(visitRepository.findAll(buildFilterSpec(filter), LATEST_FIRST));
+    }
+
+    private ReportRecords withRelated(List<Visit> visits) {
+        Map<UUID, RoomBooking> bookings = new HashMap<>();
+        Map<UUID, VisitFeedback> feedbacks = new HashMap<>();
+        List<UUID> ids = visits.stream().map(Visit::getId).toList();
+        for (int from = 0; from < ids.size(); from += LOOKUP_BATCH_SIZE) {
+            List<UUID> batch = ids.subList(from, Math.min(ids.size(), from + LOOKUP_BATCH_SIZE));
+            roomBookingRepository.findByLinkedVisitIdIn(batch).forEach(b -> bookings.put(b.getLinkedVisitId(), b));
+            feedbackRepository.findByVisitIdIn(batch).forEach(f -> feedbacks.put(f.getVisit().getId(), f));
+        }
+        return new ReportRecords(visits, bookings, feedbacks);
+    }
+
+    /**
+     * Status as shown in reports: a visit whose time has passed counts as completed even if nobody
+     * closed it. Keep in step with {@link #statusPredicate}, which applies the same rule in SQL.
+     */
+    private VisitStatus effectiveStatus(Visit visit, RoomBooking booking) {
+        boolean ended = visit.getScheduledEndTime() != null
+                && visit.getScheduledEndTime().isBefore(Instant.now())
+                && !NEVER_AUTO_COMPLETED.contains(visit.getStatus());
+        if (visit.getActualCheckOutTime() != null
+                || (booking != null && booking.getStatus() == RoomBookingStatus.COMPLETED)
+                || ended) {
+            return VisitStatus.COMPLETED;
+        }
+        return visit.getStatus() != null ? visit.getStatus() : VisitStatus.SUBMITTED;
+    }
+
+    private Long knownDurationMinutes(Visit v) {
+        if (v.getActualCheckInTime() != null && v.getActualCheckOutTime() != null) {
+            return Math.max(1, Duration.between(v.getActualCheckInTime(), v.getActualCheckOutTime()).toMinutes());
+        }
+        if (v.getScheduledStartTime() != null && v.getScheduledEndTime() != null) {
+            return Math.max(1, Duration.between(v.getScheduledStartTime(), v.getScheduledEndTime()).toMinutes());
+        }
+        return null;
+    }
+
+    private String formatMinutes(long mins) {
+        return mins < 60 ? mins + "m" : (mins / 60) + "h " + (mins % 60) + "m";
+    }
+
+    private Double averageRating(VisitFeedback feedback) {
+        if (feedback == null || !feedback.isSubmitted()) {
+            return null;
+        }
+        OptionalDouble avg = Stream.of(feedback.getHospitalityRating(), feedback.getFacilityRating(), feedback.getObjectiveRating())
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .average();
+        return avg.isPresent() ? avg.getAsDouble() : null;
+    }
+
+    private VisitorReportItemDto mapToReportItem(Visit visit, ReportRecords records) {
         String name = visit.getGuestDisplayName();
         String phone = visit.getVisitorPhone() != null ? visit.getVisitorPhone() : visit.getIndividualGuestPhone();
         String email = visit.getVisitorEmail() != null ? visit.getVisitorEmail() : visit.getIndividualGuestEmail();
@@ -525,11 +404,8 @@ public class ReportServiceImpl implements ReportService {
         String cancellationReason = visit.getDecisionNotes();
         String cancelledBy = null;
 
-        Optional<com.example.coop_vsit_hub.room_booking_management.model.RoomBooking> linkedBooking =
-                roomBookingRepository.findByLinkedVisitId(visit.getId());
-
-        if (linkedBooking.isPresent()) {
-            com.example.coop_vsit_hub.room_booking_management.model.RoomBooking rb = linkedBooking.get();
+        RoomBooking rb = records.booking(visit);
+        if (rb != null) {
             if (rb.getBookedByName() != null && !rb.getBookedByName().isBlank()) {
                 host = rb.getBookedByName().trim();
             } else if (rb.getBookedByEmail() != null && !rb.getBookedByEmail().isBlank()) {
@@ -577,24 +453,16 @@ public class ReportServiceImpl implements ReportService {
                 ? visit.getLocationRoom().trim()
                 : "—";
 
-        String status = visit.getStatus() != null ? visit.getStatus().name() : "SUBMITTED";
-        if (visit.getActualCheckOutTime() != null) {
-            status = "COMPLETED";
-        } else if (linkedBooking.isPresent() && linkedBooking.get().getStatus() == com.example.coop_vsit_hub.room_booking_management.enums.RoomBookingStatus.COMPLETED) {
-            status = "COMPLETED";
-        } else if (visit.getScheduledEndTime() != null && visit.getScheduledEndTime().isBefore(Instant.now())
-                && visit.getStatus() != VisitStatus.CANCELLED && visit.getStatus() != VisitStatus.REJECTED && visit.getStatus() != VisitStatus.DRAFT) {
-            status = "COMPLETED";
-        }
+        String status = effectiveStatus(visit, rb).name();
 
         String duration = "—";
         if (visit.getActualCheckInTime() != null) {
             Instant end = visit.getActualCheckOutTime() != null ? visit.getActualCheckOutTime() : Instant.now();
             long mins = Math.max(1, Duration.between(visit.getActualCheckInTime(), end).toMinutes());
-            duration = mins < 60 ? (mins + "m") : ((mins / 60) + "h " + (mins % 60) + "m");
+            duration = formatMinutes(mins);
         } else if (visit.getScheduledStartTime() != null && visit.getScheduledEndTime() != null) {
             long mins = Math.max(1, Duration.between(visit.getScheduledStartTime(), visit.getScheduledEndTime()).toMinutes());
-            duration = mins < 60 ? (mins + "m") : ((mins / 60) + "h " + (mins % 60) + "m");
+            duration = formatMinutes(mins);
         }
 
         String feedback = "Pending Feedback";
@@ -608,19 +476,9 @@ public class ReportServiceImpl implements ReportService {
             feedback = "Not Rated";
         }
 
-        Optional<VisitFeedback> fb = feedbackRepository.findByVisitId(visit.getId());
-        if (fb.isPresent() && fb.get().isSubmitted()) {
-            VisitFeedback f = fb.get();
-            double avg = 0.0;
-            int count = 0;
-            if (f.getHospitalityRating() != null) { avg += f.getHospitalityRating(); count++; }
-            if (f.getFacilityRating() != null) { avg += f.getFacilityRating(); count++; }
-            if (f.getObjectiveRating() != null) { avg += f.getObjectiveRating(); count++; }
-            if (count > 0) {
-                feedback = String.format(Locale.US, "%.1f ★", avg / count);
-            } else {
-                feedback = "5.0 ★";
-            }
+        Double rating = averageRating(records.feedback(visit));
+        if (rating != null) {
+            feedback = String.format(Locale.US, "%.1f ★", rating);
         }
 
         return VisitorReportItemDto.builder()
@@ -648,94 +506,135 @@ public class ReportServiceImpl implements ReportService {
                 .status(status)
                 .cancellationReason(cancellationReason)
                 .cancelledBy(cancelledBy)
-                .engagementType(visit.getVisitType() != null ? visit.getVisitType().name() : (linkedBooking.isPresent() && linkedBooking.get().getEngagementType() != null ? linkedBooking.get().getEngagementType().name() : "INTERNAL"))
+                .engagementType(visit.getVisitType() != null ? visit.getVisitType().name() : (rb != null && rb.getEngagementType() != null ? rb.getEngagementType().name() : "INTERNAL"))
                 .opportunityValue(visit.getOpportunityValue())
                 .createdAt(visit.getCreatedAt())
                 .build();
     }
 
-    private Specification<Visit> buildFilterSpec(Instant startDate, Instant endDate, String department, String engagementType) {
+    private Specification<Visit> buildFilterSpec(ReportFilter filter) {
         return (root, query, cb) -> {
-            List<jakarta.persistence.criteria.Predicate> predicates = new ArrayList<>();
-            if (startDate != null) {
-                predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), startDate));
+            List<Predicate> predicates = new ArrayList<>();
+
+            Expression<Instant> date = filter.getDateBasis() == ReportFilter.DateBasis.CREATED
+                    ? root.get("createdAt")
+                    : cb.<Instant>coalesce()
+                            .value(root.<Instant>get("scheduledStartTime"))
+                            .value(root.<Instant>get("actualCheckInTime"))
+                            .value(root.<Instant>get("createdAt"));
+            if (filter.getStartDate() != null) {
+                predicates.add(cb.greaterThanOrEqualTo(date, filter.getStartDate()));
             }
-            if (endDate != null) {
-                predicates.add(cb.lessThanOrEqualTo(root.get("createdAt"), endDate));
+            if (filter.getEndDate() != null) {
+                predicates.add(cb.lessThanOrEqualTo(date, filter.getEndDate()));
             }
-            if (department != null && !department.isBlank() && !"All Departments".equalsIgnoreCase(department)) {
-                predicates.add(cb.equal(root.get("requestingDepartment"), department.trim()));
+            if (isSelected(filter.getDepartment())) {
+                predicates.add(equalsIgnoringCase(cb, root.get("requestingDepartment"), filter.getDepartment()));
             }
-            if (engagementType != null && !engagementType.isBlank() && !"ALL".equalsIgnoreCase(engagementType)) {
-                if ("INTERNAL".equalsIgnoreCase(engagementType)) {
-                    predicates.add(cb.equal(root.get("visitType"), com.example.coop_vsit_hub.visit_management.enums.VisitType.INTERNAL));
-                } else if ("EXTERNAL".equalsIgnoreCase(engagementType)) {
-                    predicates.add(root.get("visitType").in(
-                            com.example.coop_vsit_hub.visit_management.enums.VisitType.EXTERNAL,
-                            com.example.coop_vsit_hub.visit_management.enums.VisitType.VIP_DELEGATION
-                    ));
+            if (isSelected(filter.getRoom())) {
+                predicates.add(equalsIgnoringCase(cb, root.get("locationRoom"), filter.getRoom()));
+            }
+            if ("INTERNAL".equalsIgnoreCase(filter.getEngagementType())) {
+                predicates.add(cb.equal(root.get("visitType"), VisitType.INTERNAL));
+            } else if ("EXTERNAL".equalsIgnoreCase(filter.getEngagementType())) {
+                predicates.add(root.get("visitType").in(VisitType.EXTERNAL, VisitType.VIP_DELEGATION));
+            }
+            if (filter.getStatus() != null) {
+                predicates.add(statusPredicate(filter.getStatus(), root, query, cb));
+            }
+            if (filter.getSearch() != null && !filter.getSearch().isBlank()) {
+                Join<Visit, Organization> org = root.join("guestOrganization", JoinType.LEFT);
+                Join<Visit, User> sponsor = root.join("sponsor", JoinType.LEFT);
+                // Every word must match somewhere, so full names match across separate name columns
+                for (String word : filter.getSearch().trim().split("\\s+")) {
+                    predicates.add(searchPredicate(word, root, org, sponsor, query, cb));
                 }
             }
-            return cb.and(predicates.toArray(new jakarta.persistence.criteria.Predicate[0]));
+            return cb.and(predicates.toArray(new Predicate[0]));
         };
     }
 
-    private String formatDateTime(Instant instant) {
-        if (instant == null) return "—";
-        try {
-            return DATE_TIME_FORMATTER.format(instant);
-        } catch (Exception e) {
-            return instant.toString();
+    private boolean isSelected(String value) {
+        return value != null && !value.isBlank()
+                && !"ALL".equalsIgnoreCase(value.trim()) && !"All Departments".equalsIgnoreCase(value.trim());
+    }
+
+    private Predicate equalsIgnoringCase(CriteriaBuilder cb, Expression<String> field, String value) {
+        return cb.equal(cb.lower(cb.trim(field)), value.trim().toLowerCase(Locale.ROOT));
+    }
+
+    /** SQL counterpart of {@link #effectiveStatus}. */
+    private Predicate statusPredicate(VisitStatus status, Root<Visit> root, CriteriaQuery<?> query, CriteriaBuilder cb) {
+        Subquery<Integer> completedBooking = query.subquery(Integer.class);
+        Root<RoomBooking> booking = completedBooking.from(RoomBooking.class);
+        completedBooking.select(cb.literal(1)).where(
+                cb.equal(booking.get("linkedVisitId"), root.get("id")),
+                cb.equal(booking.get("status"), RoomBookingStatus.COMPLETED));
+
+        Predicate completed = cb.or(
+                root.get("actualCheckOutTime").isNotNull(),
+                cb.exists(completedBooking),
+                cb.and(root.get("scheduledEndTime").isNotNull(),
+                        cb.lessThan(root.<Instant>get("scheduledEndTime"), Instant.now()),
+                        cb.not(root.get("status").in(NEVER_AUTO_COMPLETED))));
+
+        Predicate stored = cb.equal(root.get("status"), status);
+        return status == VisitStatus.COMPLETED
+                ? cb.or(stored, completed)
+                : cb.and(stored, cb.not(completed));
+    }
+
+    private Predicate searchPredicate(String word, Root<Visit> root, Join<Visit, Organization> org, Join<Visit, User> sponsor,
+                                      CriteriaQuery<?> query, CriteriaBuilder cb) {
+        String escaped = word.toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        String pattern = "%" + escaped + "%";
+
+        List<Predicate> matches = new ArrayList<>();
+        for (String field : SEARCHED_VISIT_FIELDS) {
+            matches.add(cb.like(cb.lower(root.get(field)), pattern, '\\'));
         }
+        matches.add(cb.like(cb.lower(org.get("name")), pattern, '\\'));
+        matches.add(cb.like(cb.lower(sponsor.get("firstName")), pattern, '\\'));
+        matches.add(cb.like(cb.lower(sponsor.get("middleName")), pattern, '\\'));
+        matches.add(cb.like(cb.lower(sponsor.get("lastName")), pattern, '\\'));
+
+        Subquery<Integer> bookingMatch = query.subquery(Integer.class);
+        Root<RoomBooking> booking = bookingMatch.from(RoomBooking.class);
+        bookingMatch.select(cb.literal(1)).where(
+                cb.equal(booking.get("linkedVisitId"), root.get("id")),
+                cb.or(cb.like(cb.lower(booking.get("meetingTitle")), pattern, '\\'),
+                        cb.like(cb.lower(booking.get("meetingAgenda")), pattern, '\\'),
+                        cb.like(cb.lower(booking.get("bookedByName")), pattern, '\\')));
+        matches.add(cb.exists(bookingMatch));
+        return cb.or(matches.toArray(new Predicate[0]));
     }
 
-    private String escapeCsv(String val) {
-        if (val == null) return "";
-        return "\"" + val.replace("\"", "\"\"") + "\"";
-    }
-
-    private String escapeXml(String val) {
-        if (val == null) return "";
-        return val.replace("&", "&amp;")
-                  .replace("<", "&lt;")
-                  .replace(">", "&gt;")
-                  .replace("\"", "&quot;")
-                  .replace("'", "&apos;");
-    }
-
-    private void addXmlCell(StringBuilder sb, String styleId, String val) {
-        String cleanVal = val != null ? val : "";
-        sb.append("    <Cell ss:StyleID=\"").append(styleId).append("\"><Data ss:Type=\"String\">")
-          .append(escapeXml(cleanVal)).append("</Data></Cell>\n");
-    }
-
-    private void addXmlNumberCell(StringBuilder sb, String styleId, Number num) {
-        String val = num != null ? num.toString() : "0";
-        sb.append("    <Cell ss:StyleID=\"").append(styleId).append("\"><Data ss:Type=\"Number\">")
-          .append(val).append("</Data></Cell>\n");
-    }
-
-    private void addSummaryCell(PdfPTable table, String label, String value, Color color) {
-        PdfPCell cell = new PdfPCell();
-        cell.setBackgroundColor(new Color(245, 247, 250));
-        cell.setPadding(8);
-        cell.setBorderColor(new Color(220, 224, 230));
-
-        Font labelFont = FontFactory.getFont(FontFactory.HELVETICA, 8, Color.GRAY);
-        Font valFont = FontFactory.getFont(FontFactory.HELVETICA_BOLD, 12, color);
-
-        Paragraph p = new Paragraph();
-        p.add(new Chunk(label + "\n", labelFont));
-        p.add(new Chunk(value, valFont));
-        cell.addElement(p);
-
-        table.addCell(cell);
-    }
-
-    private PdfPCell createCell(String text, Font font) {
-        PdfPCell cell = new PdfPCell(new Phrase(text != null ? text : "", font));
-        cell.setPadding(5);
-        cell.setBorderColor(new Color(230, 233, 238));
-        return cell;
+    /** Human-readable list of the filters in effect; empty when the report covers all records. */
+    private List<ReportSummaryDto.AppliedFilterDto> describeFilters(ReportFilter filter) {
+        List<ReportSummaryDto.AppliedFilterDto> applied = new ArrayList<>();
+        if (filter.getStartDate() != null || filter.getEndDate() != null) {
+            String label = filter.getDateBasis() == ReportFilter.DateBasis.CREATED ? "Created Date" : "Visit Date";
+            String from = filter.getStartDate() != null ? ReportExportRenderer.DATE_FORMATTER.format(filter.getStartDate()) : null;
+            String to = filter.getEndDate() != null ? ReportExportRenderer.DATE_FORMATTER.format(filter.getEndDate()) : null;
+            String value = from == null ? "Up to " + to : to == null ? "From " + from : from.equals(to) ? from : from + " to " + to;
+            applied.add(new ReportSummaryDto.AppliedFilterDto(label, value));
+        }
+        if (isSelected(filter.getDepartment())) {
+            applied.add(new ReportSummaryDto.AppliedFilterDto("Department", filter.getDepartment().trim()));
+        }
+        if (isSelected(filter.getRoom())) {
+            applied.add(new ReportSummaryDto.AppliedFilterDto("Room", filter.getRoom().trim()));
+        }
+        if ("INTERNAL".equalsIgnoreCase(filter.getEngagementType()) || "EXTERNAL".equalsIgnoreCase(filter.getEngagementType())) {
+            applied.add(new ReportSummaryDto.AppliedFilterDto("Engagement", ReportExportRenderer.engagementLabel(filter.getEngagementType())));
+        }
+        if (filter.getStatus() != null) {
+            applied.add(new ReportSummaryDto.AppliedFilterDto("Status", ReportExportRenderer.statusLabel(filter.getStatus().name())));
+        }
+        if (filter.getSearch() != null && !filter.getSearch().isBlank()) {
+            applied.add(new ReportSummaryDto.AppliedFilterDto("Search", filter.getSearch().trim()));
+        }
+        return applied;
     }
 }

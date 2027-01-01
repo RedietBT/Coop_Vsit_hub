@@ -12,6 +12,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,6 +23,8 @@ public interface RoomBookingRepository extends JpaRepository<RoomBooking, UUID>,
     Optional<RoomBooking> findByBookingCode(String bookingCode);
 
     Optional<RoomBooking> findByLinkedVisitId(UUID linkedVisitId);
+
+    List<RoomBooking> findByLinkedVisitIdIn(Collection<UUID> linkedVisitIds);
 
     Optional<RoomBooking> findTopByOrderByCreatedAtDesc();
 

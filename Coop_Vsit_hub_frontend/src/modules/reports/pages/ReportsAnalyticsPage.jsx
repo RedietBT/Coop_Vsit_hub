@@ -5,7 +5,6 @@ import {
   Filter,
   RotateCcw,
   Users,
-  Building2,
   DollarSign,
   Clock,
   Star,
@@ -20,12 +19,45 @@ import {
   DoorOpen,
   Globe,
 } from 'lucide-react';
-import useReportStore from '../store/reportStore';
-import useMasterDataStore from '@/modules/master_data/store/masterDataStore';
+import { toast } from 'sonner';
+import useReportStore, { DEFAULT_REPORT_FILTERS } from '../store/reportStore';
 import Button from '@/shared/components/ui/Button';
 import Input from '@/shared/components/ui/Input';
 import Badge from '@/shared/components/ui/Badge';
 import Spinner from '@/shared/components/ui/Spinner';
+
+const STATUS_OPTIONS = [
+  'DRAFT',
+  'SUBMITTED',
+  'UNDER_REVIEW',
+  'APPROVED',
+  'SCHEDULED',
+  'IN_PROGRESS',
+  'COMPLETED',
+  'REJECTED',
+  'CANCELLED',
+];
+
+const formatStatus = (status) => {
+  const words = status.replace(/_/g, ' ').toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+const FilterSelect = ({ id, label, value, onChange, children }) => (
+  <div>
+    <label htmlFor={id} className="text-[11px] font-bold text-slate-600 block mb-1">
+      {label}
+    </label>
+    <select
+      id={id}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="w-full px-3 py-2.5 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#00adef] text-slate-800"
+    >
+      {children}
+    </select>
+  </div>
+);
 
 export const ReportsAnalyticsPage = () => {
   const {
@@ -37,100 +69,44 @@ export const ReportsAnalyticsPage = () => {
     totalElements,
     isLoading,
     isExporting,
-    startDate,
-    endDate,
-    department,
+    filters,
+    filterOptions,
     activeTab,
-    setFilters,
+    applyFilters,
     setActiveTab,
     setPage,
     fetchReportData,
+    fetchFilterOptions,
     exportCsv,
     exportExcel,
     exportPdf,
   } = useReportStore();
 
-  const { departments, fetchDepartments } = useMasterDataStore();
+  // What is typed in the form; it takes effect only once applied
+  const [draft, setDraft] = useState(filters);
+  const setField = (field) => (value) => setDraft((current) => ({ ...current, [field]: value }));
+  const hasUnappliedChanges = Object.keys(draft).some((key) => draft[key] !== filters[key]);
 
-  const [localStart, setLocalStart] = useState(startDate);
-  const [localEnd, setLocalEnd] = useState(endDate);
-  const [localDept, setLocalDept] = useState(department || 'All Departments');
-  const [localEngagement, setLocalEngagement] = useState('ALL');
+  const appliedFilters = summary?.appliedFilters ?? [];
 
   useEffect(() => {
-    fetchDepartments(true);
+    fetchFilterOptions();
     fetchReportData();
-  }, [fetchDepartments, fetchReportData]);
+  }, [fetchFilterOptions, fetchReportData]);
 
   const handleApplyFilter = (e) => {
     e.preventDefault();
-    setFilters({
-      startDate: localStart,
-      endDate: localEnd,
-      department: localDept,
-      engagementType: localEngagement,
-    });
-    fetchReportData({
-      startDate: localStart,
-      endDate: localEnd,
-      department: localDept,
-      engagementType: localEngagement,
-    });
+    if (draft.startDate && draft.endDate && draft.startDate > draft.endDate) {
+      toast.error('Start date must be on or before the end date.');
+      return;
+    }
+    applyFilters(draft);
   };
 
   const handleResetFilter = () => {
-    setLocalStart('');
-    setLocalEnd('');
-    setLocalDept('All Departments');
-    setLocalEngagement('ALL');
-    setFilters({
-      startDate: '',
-      endDate: '',
-      department: 'All Departments',
-      engagementType: 'ALL',
-    });
-    fetchReportData({
-      startDate: '',
-      endDate: '',
-      department: 'All Departments',
-      engagementType: 'ALL',
-    });
+    setDraft(DEFAULT_REPORT_FILTERS);
+    applyFilters(DEFAULT_REPORT_FILTERS);
   };
-
-  const handleExportExcel = () => {
-    exportExcel({
-      startDate: localStart,
-      endDate: localEnd,
-      department: localDept,
-      engagementType: localEngagement,
-    });
-  };
-
-  const handleExportCsv = () => {
-    exportCsv({
-      startDate: localStart,
-      endDate: localEnd,
-      department: localDept,
-      engagementType: localEngagement,
-    });
-  };
-
-  const handleExportPdf = () => {
-    exportPdf({
-      startDate: localStart,
-      endDate: localEnd,
-      department: localDept,
-      engagementType: localEngagement,
-    });
-  };
-
-  const filteredReportItems = React.useMemo(() => {
-    if (localEngagement === 'ALL') return reportItems;
-    return reportItems.filter((item) => {
-      const type = (item.engagementType || 'INTERNAL').toUpperCase();
-      return type === localEngagement;
-    });
-  }, [reportItems, localEngagement]);
 
   const formatTimestamp = (isoString) => {
     if (!isoString) return '—';
@@ -167,7 +143,7 @@ export const ReportsAnalyticsPage = () => {
           <Button
             variant="emerald"
             size="sm"
-            onClick={handleExportExcel}
+            onClick={() => exportExcel()}
             disabled={isExporting}
             icon={FileSpreadsheet}
             className="shadow-sm hover:shadow font-bold text-xs"
@@ -178,7 +154,7 @@ export const ReportsAnalyticsPage = () => {
           <Button
             variant="outline"
             size="sm"
-            onClick={handleExportCsv}
+            onClick={() => exportCsv()}
             disabled={isExporting}
             icon={FileSpreadsheet}
             className="text-slate-700 hover:text-slate-900 border-slate-300 font-semibold text-xs"
@@ -189,7 +165,7 @@ export const ReportsAnalyticsPage = () => {
           <Button
             variant="outline"
             size="sm"
-            onClick={handleExportPdf}
+            onClick={() => exportPdf()}
             disabled={isExporting}
             icon={FileText}
             className="border-rose-300 bg-rose-50/70 hover:bg-rose-100 text-rose-800 font-bold text-xs"
@@ -217,83 +193,93 @@ export const ReportsAnalyticsPage = () => {
           <span>Report Filters & Date Range</span>
         </div>
 
-        <form onSubmit={handleApplyFilter} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3 items-end">
+        <form onSubmit={handleApplyFilter} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 items-end">
           <div>
-            <label className="text-[11px] font-bold text-slate-600 block mb-1">
+            <label htmlFor="report-search" className="text-[11px] font-bold text-slate-600 block mb-1">
+              Search
+            </label>
+            <Input
+              name="report-search"
+              icon={Search}
+              placeholder="Visitor, code, host, organization..."
+              value={draft.search}
+              onChange={(e) => setField('search')(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label htmlFor="report-start" className="text-[11px] font-bold text-slate-600 block mb-1">
               Start Date
             </label>
             <Input
+              name="report-start"
               type="date"
-              value={localStart}
-              onChange={(e) => setLocalStart(e.target.value)}
+              value={draft.startDate}
+              onChange={(e) => setField('startDate')(e.target.value)}
             />
           </div>
 
           <div>
-            <label className="text-[11px] font-bold text-slate-600 block mb-1">
+            <label htmlFor="report-end" className="text-[11px] font-bold text-slate-600 block mb-1">
               End Date
             </label>
             <Input
+              name="report-end"
               type="date"
-              value={localEnd}
-              onChange={(e) => setLocalEnd(e.target.value)}
+              value={draft.endDate}
+              onChange={(e) => setField('endDate')(e.target.value)}
             />
           </div>
 
-          <div>
-            <label className="text-[11px] font-bold text-slate-600 block mb-1">
-              Department
-            </label>
-            <select
-              value={localDept}
-              onChange={(e) => setLocalDept(e.target.value)}
-              className="w-full px-3 py-2.5 text-xs font-medium bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#00adef]"
-            >
-              <option value="All Departments">All Departments</option>
-              {departments.map((d) => (
-                <option key={d.id} value={d.name}>
-                  {d.name}
-                </option>
-              ))}
-              <option value="Growth and Operations">Growth and Operations</option>
-              <option value="Digital Banking & Technology">Digital Banking & Technology</option>
-              <option value="Executive Secretariat">Executive Secretariat</option>
-              <option value="Corporate Alliances">Corporate Alliances</option>
-            </select>
-          </div>
+          <FilterSelect id="report-date-basis" label="Dates Refer To" value={draft.dateBasis} onChange={setField('dateBasis')}>
+            <option value="VISIT">Visit date</option>
+            <option value="CREATED">Record created date</option>
+          </FilterSelect>
 
-          <div>
-            <label className="text-[11px] font-bold text-slate-600 block mb-1">
-              Engagement Type
-            </label>
-            <select
-              value={localEngagement}
-              onChange={(e) => setLocalEngagement(e.target.value)}
-              className="w-full px-3 py-2.5 text-xs font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:border-[#00adef] text-slate-800"
-            >
-              <option value="ALL">All Engagements</option>
-              <option value="INTERNAL">🏢 Internal (Staff Only)</option>
-              <option value="EXTERNAL">🌐 External (Stakeholders)</option>
-            </select>
-          </div>
+          <FilterSelect id="report-department" label="Department" value={draft.department} onChange={setField('department')}>
+            <option value="">All Departments</option>
+            {filterOptions.departments.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </FilterSelect>
 
-          <div className="flex items-center gap-2">
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              icon={Filter}
-              className="flex-1"
-            >
-              Apply Filter
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="md"
-              onClick={handleResetFilter}
-            >
+          <FilterSelect id="report-room" label="Meeting Room" value={draft.room} onChange={setField('room')}>
+            <option value="">All Rooms</option>
+            {filterOptions.rooms.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </FilterSelect>
+
+          <FilterSelect id="report-engagement" label="Engagement Type" value={draft.engagementType} onChange={setField('engagementType')}>
+            <option value="">All Engagements</option>
+            <option value="INTERNAL">🏢 Internal (Staff Only)</option>
+            <option value="EXTERNAL">🌐 External (Stakeholders)</option>
+          </FilterSelect>
+
+          <FilterSelect id="report-status" label="Status" value={draft.status} onChange={setField('status')}>
+            <option value="">All Statuses</option>
+            {STATUS_OPTIONS.map((status) => (
+              <option key={status} value={status}>
+                {formatStatus(status)}
+              </option>
+            ))}
+          </FilterSelect>
+
+          <div className="sm:col-span-2 xl:col-span-4 flex items-center justify-end gap-2 flex-wrap">
+            {hasUnappliedChanges && (
+              <span className="text-[11px] font-semibold text-amber-700 mr-auto">
+                Filter changes are not applied yet. Exports use the applied filters.
+              </span>
+            )}
+            <Button type="button" variant="ghost" size="md" onClick={handleResetFilter}>
               Reset
+            </Button>
+            <Button type="submit" variant="primary" size="md" icon={Filter}>
+              Apply Filter
             </Button>
           </div>
         </form>
@@ -314,7 +300,7 @@ export const ReportsAnalyticsPage = () => {
               {summary ? summary.totalVisitors : '—'}
             </h3>
             <p className="text-[10px] text-slate-400 mt-0.5">
-              Filtered time window
+              Across {summary?.totalVisits ?? 0} visit{summary?.totalVisits === 1 ? '' : 's'}
             </p>
           </div>
         </div>
@@ -364,12 +350,12 @@ export const ReportsAnalyticsPage = () => {
             <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden flex mt-1">
               <div
                 className="bg-[#00adef] h-full transition-all"
-                style={{ width: `${summary?.internalPercentage || 50}%` }}
+                style={{ width: `${summary?.internalPercentage ?? 0}%` }}
                 title={`Internal: ${summary?.internalPercentage || 0}%`}
               />
               <div
                 className="bg-emerald-500 h-full transition-all"
-                style={{ width: `${summary?.externalPercentage || 50}%` }}
+                style={{ width: `${summary?.externalPercentage ?? 0}%` }}
                 title={`External: ${summary?.externalPercentage || 0}%`}
               />
             </div>
@@ -386,7 +372,7 @@ export const ReportsAnalyticsPage = () => {
               Most Visited Room
             </p>
             <h3 className="font-heading font-black text-sm text-[#000000] mt-0.5 truncate max-w-[160px]">
-              {summary && summary.topMeetingRoom ? summary.topMeetingRoom : 'Executive Boardroom'}
+              {summary && summary.topMeetingRoom ? summary.topMeetingRoom : '—'}
             </h3>
             <p className="text-[10px] text-purple-600 font-bold mt-0.5">
               {summary && summary.topMeetingRoomVisitorsCount ? summary.topMeetingRoomVisitorsCount : 0} Reservations
@@ -431,6 +417,28 @@ export const ReportsAnalyticsPage = () => {
             </p>
           </div>
         </div>
+      </div>
+
+      {/* Additional measures for the filtered records */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        {[
+          { label: 'Completion Rate', value: `${summary?.conversionRate ?? 0}%`, icon: CheckCircle },
+          { label: 'Cancelled Visits', value: summary?.cancelledVisitsCount ?? 0, icon: Calendar },
+          { label: 'Average Duration', value: summary?.avgDurationFormatted ?? '—', icon: Clock },
+          {
+            label: `Average Rating (${summary?.ratedVisitsCount ?? 0} rated)`,
+            value: summary?.averageRating != null ? `${summary.averageRating} / 5` : '—',
+            icon: Star,
+          },
+        ].map(({ label, value, icon: Icon }) => (
+          <div key={label} className="bg-white px-5 py-4 rounded-2xl border border-slate-200/90 shadow-xs flex items-center gap-3">
+            <Icon className="w-5 h-5 text-[#00adef] shrink-0" />
+            <div>
+              <p className="text-[11px] font-bold text-slate-500">{label}</p>
+              <p className="font-heading font-black text-lg text-[#000000]">{value}</p>
+            </div>
+          </div>
+        ))}
       </div>
 
       {/* 3. Navigation Tabs */}
@@ -478,13 +486,48 @@ export const ReportsAnalyticsPage = () => {
       {/* 4. Tab 1: Detailed Visitor Report Table */}
       {activeTab === 'detailed' && (
         <div className="bg-white rounded-3xl border border-slate-200/90 shadow-xs overflow-hidden">
-          <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-            <h2 className="font-heading font-black text-base text-[#000000]">
-              Visitor Check-In Log & Activity Report
-            </h2>
-            <span className="text-xs font-bold text-slate-500">
-              Showing {filteredReportItems.length} of {totalElements} Records (Latest First)
-            </span>
+          <div className="p-5 border-b border-slate-100 space-y-3">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <h2 className="font-heading font-black text-base text-[#000000]">
+                  Visitor Check-In Log & Activity Report
+                </h2>
+                <span className="px-2.5 py-1 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-xs font-bold">
+                  {appliedFilters.length > 0
+                    ? `${totalElements} of ${summary.totalVisitsUnfiltered} records match`
+                    : `${totalElements} records`}
+                </span>
+              </div>
+              <span className="text-xs font-bold text-slate-500">
+                {totalElements > 0
+                  ? `Showing ${page * size + 1}–${page * size + reportItems.length} (Latest First)`
+                  : 'Nothing to show'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap text-[11px]">
+              <span className="font-bold text-slate-500">Filters:</span>
+              {appliedFilters.length === 0 ? (
+                <span className="text-slate-500">None, all records</span>
+              ) : (
+                appliedFilters.map((f) => (
+                  <span key={f.label} className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
+                    {f.label}: <span className="font-bold text-slate-900">{f.value}</span>
+                  </span>
+                ))
+              )}
+            </div>
+
+            {summary?.statusDistribution?.length > 0 && (
+              <div className="flex items-center gap-2 flex-wrap text-[11px]">
+                <span className="font-bold text-slate-500">By status:</span>
+                {summary.statusDistribution.map((s) => (
+                  <span key={s.status} className="px-2 py-0.5 rounded-md border border-slate-200 text-slate-700">
+                    {formatStatus(s.status)}: <span className="font-bold text-slate-900">{s.count}</span> ({s.pct})
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="overflow-x-auto">
@@ -515,16 +558,16 @@ export const ReportsAnalyticsPage = () => {
                       </div>
                     </td>
                   </tr>
-                ) : filteredReportItems.length === 0 ? (
+                ) : reportItems.length === 0 ? (
                   <tr>
                     <td colSpan={11} className="py-20 text-center text-slate-400">
                       <Users className="w-8 h-8 mx-auto mb-2 text-slate-300" />
                       <p className="text-xs font-bold text-slate-600">No visitor records found for selected filters</p>
-                      <p className="text-[11px] text-slate-400 mt-0.5">Try adjusting date range, department, or engagement filter</p>
+                      <p className="text-[11px] text-slate-400 mt-0.5">Try widening or resetting the filters</p>
                     </td>
                   </tr>
                 ) : (
-                  filteredReportItems.map((item, idx) => {
+                  reportItems.map((item, idx) => {
                     const isSubmitted = item.feedback && item.feedback !== 'In Progress' && item.feedback.includes('★');
                     return (
                       <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
@@ -545,7 +588,7 @@ export const ReportsAnalyticsPage = () => {
 
                         {/* Engagement Type */}
                         <td className="py-3.5 px-4 whitespace-nowrap">
-                          {item.engagementType === 'EXTERNAL' ? (
+                          {item.engagementType !== 'INTERNAL' ? (
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs">
                               <Globe className="w-3 h-3 text-emerald-600" />
                               <span>External Stakeholders</span>
@@ -673,14 +716,14 @@ export const ReportsAnalyticsPage = () => {
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setPage(Math.max(0, page - 1))}
-                disabled={page === 0}
+                disabled={isLoading || page === 0}
                 className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setPage(Math.min(totalPages - 1, page + 1))}
-                disabled={page >= totalPages - 1}
+                disabled={isLoading || page >= totalPages - 1}
                 className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -799,7 +842,7 @@ export const ReportsAnalyticsPage = () => {
                 {summary?.conversionRate ?? 0}%
               </p>
               <p className="text-[11px] text-sky-700 mt-1">
-                {summary?.completedVisitorsCount ?? 0} Completed / {summary?.totalVisitors ?? 0} Total
+                {summary?.completedVisitorsCount ?? 0} Completed / {summary?.totalVisits ?? 0} Visits
               </p>
             </div>
 

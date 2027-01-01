@@ -2,6 +2,20 @@ import { create } from 'zustand';
 import { toast } from 'sonner';
 import reportApi from '../api/reportApi';
 
+export const DEFAULT_REPORT_FILTERS = {
+  search: '',
+  startDate: '',
+  endDate: '',
+  dateBasis: 'VISIT', // 'VISIT' | 'CREATED'
+  department: '',
+  room: '',
+  engagementType: '',
+  status: '',
+};
+
+// Only the latest request may update the table, so a slow response can't overwrite newer filters
+let latestRequest = 0;
+
 export const useReportStore = create((set, get) => ({
   summary: null,
   reportItems: [],
@@ -13,52 +27,54 @@ export const useReportStore = create((set, get) => ({
   isExporting: false,
   error: null,
 
-  // Filters
-  startDate: '',
-  endDate: '',
-  department: '',
-  engagementType: 'ALL',
+  // Applied filters: the table, summary, and exports all use these
+  filters: DEFAULT_REPORT_FILTERS,
+  filterOptions: { departments: [], rooms: [] },
+
   activeTab: 'detailed', // 'detailed' | 'rooms' | 'financials'
 
-  setFilters: (filters) => set({ ...filters, page: 0 }),
+  applyFilters: (filters) => {
+    set({ filters, page: 0 });
+    return get().fetchReportData();
+  },
   setActiveTab: (tab) => set({ activeTab: tab }),
   setPage: (page) => {
     set({ page });
     get().fetchDetailedReport();
   },
 
-  buildParams: (override = {}) => {
-    const { startDate, endDate, department, engagementType } = { ...get(), ...override };
+  buildParams: () => {
+    const { startDate, endDate, dateBasis, ...rest } = get().filters;
     const params = {};
-    if (startDate) {
-      params.startDate = new Date(startDate.includes('T') ? startDate : startDate + 'T00:00:00').toISOString();
-    }
-    if (endDate) {
-      params.endDate = new Date(endDate.includes('T') ? endDate : endDate + 'T23:59:59').toISOString();
-    }
-    if (department && department !== 'All Departments') {
-      params.department = department;
-    }
-    if (engagementType && engagementType !== 'ALL') {
-      params.engagementType = engagementType;
-    }
+    if (startDate) params.startDate = new Date(`${startDate}T00:00:00`).toISOString();
+    if (endDate) params.endDate = new Date(`${endDate}T23:59:59.999`).toISOString();
+    if (startDate || endDate) params.dateBasis = dateBasis;
+    Object.entries(rest).forEach(([key, value]) => {
+      if (value.trim()) params[key] = value.trim();
+    });
     return params;
   },
 
-  fetchReportData: async (overrideFilters = {}) => {
+  fetchFilterOptions: async () => {
+    try {
+      set({ filterOptions: await reportApi.getFilterOptions() });
+    } catch {
+      toast.error('Failed to load report filter options.');
+    }
+  },
+
+  fetchReportData: async () => {
+    const request = ++latestRequest;
     set({ isLoading: true, error: null });
     const { page, size } = get();
-    const params = {
-      page,
-      size,
-      ...get().buildParams(overrideFilters),
-    };
+    const filterParams = get().buildParams();
 
     try {
       const [summaryData, tableData] = await Promise.all([
-        reportApi.getSummary(params),
-        reportApi.getDetailedReport(params),
+        reportApi.getSummary(filterParams),
+        reportApi.getDetailedReport({ page, size, ...filterParams }),
       ]);
+      if (request !== latestRequest) return;
 
       set({
         summary: summaryData,
@@ -68,34 +84,36 @@ export const useReportStore = create((set, get) => ({
         isLoading: false,
       });
     } catch (err) {
+      if (request !== latestRequest) return;
       const msg = err.response?.data?.message || 'Failed to fetch report data.';
       set({ error: msg, isLoading: false });
       toast.error(msg);
     }
   },
 
-  fetchDetailedReport: async (overrideFilters = {}) => {
+  fetchDetailedReport: async () => {
+    const request = ++latestRequest;
     const { page, size } = get();
-    const params = {
-      page,
-      size,
-      ...get().buildParams(overrideFilters),
-    };
+    const params = { page, size, ...get().buildParams() };
 
     try {
       const tableData = await reportApi.getDetailedReport(params);
+      if (request !== latestRequest) return;
       set({
         reportItems: tableData.content || [],
         totalPages: tableData.totalPages || 1,
         totalElements: tableData.totalElements || 0,
+        isLoading: false,
       });
     } catch (err) {
+      if (request !== latestRequest) return;
+      set({ isLoading: false });
       toast.error('Failed to load visitor report page.');
     }
   },
 
-  exportCsv: async (overrideFilters = {}) => {
-    const params = get().buildParams(overrideFilters);
+  exportCsv: async () => {
+    const params = get().buildParams();
 
     set({ isExporting: true });
     try {
@@ -109,8 +127,8 @@ export const useReportStore = create((set, get) => ({
     }
   },
 
-  exportExcel: async (overrideFilters = {}) => {
-    const params = get().buildParams(overrideFilters);
+  exportExcel: async () => {
+    const params = get().buildParams();
 
     set({ isExporting: true });
     try {
@@ -124,8 +142,8 @@ export const useReportStore = create((set, get) => ({
     }
   },
 
-  exportPdf: async (overrideFilters = {}) => {
-    const params = get().buildParams(overrideFilters);
+  exportPdf: async () => {
+    const params = get().buildParams();
 
     set({ isExporting: true });
     try {

@@ -102,6 +102,12 @@ public interface VisitRepository extends JpaRepository<Visit, UUID>, JpaSpecific
     @Query("SELECT v.locationRoom, COUNT(v) FROM Visit v WHERE v.locationRoom IS NOT NULL AND TRIM(v.locationRoom) != '' GROUP BY v.locationRoom ORDER BY COUNT(v) DESC")
     List<Object[]> countVisitsByMeetingRoomGroup();
 
+    @Query("SELECT DISTINCT TRIM(v.requestingDepartment) FROM Visit v WHERE v.requestingDepartment IS NOT NULL AND TRIM(v.requestingDepartment) != ''")
+    List<String> findDistinctDepartments();
+
+    @Query("SELECT DISTINCT TRIM(v.locationRoom) FROM Visit v WHERE v.locationRoom IS NOT NULL AND TRIM(v.locationRoom) != ''")
+    List<String> findDistinctRooms();
+
     List<Visit> findTop10ByOrderByCreatedAtDesc();
 
     @Query("SELECT v FROM Visit v WHERE v.scheduledStartTime >= :now AND v.status IN (com.example.coop_vsit_hub.visit_management.enums.VisitStatus.APPROVED, com.example.coop_vsit_hub.visit_management.enums.VisitStatus.SCHEDULED) ORDER BY v.scheduledStartTime ASC")

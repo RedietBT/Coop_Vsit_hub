@@ -29,6 +29,11 @@ export const reportApi = {
     return response.data;
   },
 
+  getFilterOptions: async () => {
+    const response = await apiClient.get('/api/v1/reports/filter-options');
+    return response.data;
+  },
+
   getDetailedReport: async (params = {}) => {
     const response = await apiClient.get('/api/v1/reports/detailed', { params });
     return response.data;
